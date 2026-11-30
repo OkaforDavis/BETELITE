@@ -650,3 +650,12 @@ button.list-row:active { background: var(--surface-2); }
 .rule-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
 .rule-grid .check { margin: 0; font-size: 14px; }
 @media (max-width: 360px) { .rule-grid { grid-template-columns: 1fr; } }
+
+/* ── Teams ───────────────────────────────────────────────────── */
+.avatar.xs { width: 22px; height: 22px; font-size: 10px; }
+.lineups { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 4px 0 16px; padding: 12px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); }
+.lineup-col { min-width: 0; }
+.lineup-col + .lineup-col { border-left: 1px solid var(--line); padding-left: 14px; }
+.lineup-pick .list-row { padding: 10px 12px; }
+.team-chip { display: inline-flex; align-items: center; gap: 4px; }
+.ellipsis svg, .tiny svg { display: inline; width: 1em; height: 1em; vertical-align: -2px; }

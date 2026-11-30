@@ -455,6 +455,41 @@ var migrations = []string{
 		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 	);
 	CREATE INDEX IF NOT EXISTS idx_admin_log_time ON admin_log (created_at DESC);`,
+
+	// 24: teams (2v2 to 5v5). Saved teams with a captain and members; line-ups
+	// per challenge (ref = challenge id); a team challenge records its size and
+	// team names on the escrow row.
+	`CREATE TABLE IF NOT EXISTS teams (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		tag TEXT NOT NULL,
+		game TEXT NOT NULL,
+		captain_id TEXT NOT NULL REFERENCES users(id),
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		deleted_at TIMESTAMPTZ
+	);
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_teams_name ON teams (game, LOWER(name)) WHERE deleted_at IS NULL;
+	CREATE TABLE IF NOT EXISTS team_members (
+		team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		status TEXT NOT NULL DEFAULT 'invited',
+		invited_by TEXT,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		joined_at TIMESTAMPTZ,
+		PRIMARY KEY (team_id, user_id)
+	);
+	CREATE INDEX IF NOT EXISTS idx_team_members_user ON team_members (user_id);
+	CREATE TABLE IF NOT EXISTS lineups (
+		ref TEXT NOT NULL,
+		side TEXT NOT NULL,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+		PRIMARY KEY (ref, user_id)
+	);
+	CREATE INDEX IF NOT EXISTS idx_lineups_user ON lineups (user_id);
+	ALTER TABLE escrow ADD COLUMN IF NOT EXISTS team_size INT NOT NULL DEFAULT 1;
+	ALTER TABLE escrow ADD COLUMN IF NOT EXISTS home_team TEXT;
+	ALTER TABLE escrow ADD COLUMN IF NOT EXISTS away_team TEXT;`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.

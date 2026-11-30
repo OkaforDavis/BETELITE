@@ -126,6 +126,72 @@ Read the screenshot and report exactly what is displayed. Do not guess or invent
 		game.Name, game.ocrHints, exp.String())
 }
 
+// buildTeamPrompt is buildPrompt for team matches (2v2 to 5v5): the two sides
+// are the two TEAMS, and "name" lists the players shown on that side.
+func buildTeamPrompt(game *Game, home, away []ExpectedPlayer) string {
+	list := func(ps []ExpectedPlayer) string {
+		var names []string
+		for _, p := range ps {
+			names = append(names, fmt.Sprintf("%q", p.Gamertag))
+		}
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf(`You verify esports match results for a real-money platform. Be strict: a wrong "valid" answer costs players money.
+
+Game: %s
+%s
+
+This is a TEAM match: %d players against %d.
+Team A players: %s
+Team B players: %s
+
+Read the final scoreboard and report exactly what is displayed. Do not guess or invent names or scores.
+- is_result_screen: true only for the final scoreboard / match result of a finished match.
+- is_versus_human: false for matches against bots/AI or training.
+- players: exactly TWO entries, one per TEAM as displayed (LEFT/top team first). For each team, "name" is a comma-separated list of every player name shown on that team, exactly as written; "score" is the team's final score (rounds, points or kills as the game notes say).
+- If the screen doesn't show the players' names, set is_result_screen=false and explain in reject_reason.`,
+		game.Name, game.ocrHints, len(home), len(away), list(home), list(away))
+}
+
+// AnalyzeTeamScreenshot reads a team scoreboard.
+func AnalyzeTeamScreenshot(ctx context.Context, img []byte, game *Game, home, away []ExpectedPlayer) (*OCRResult, error) {
+	return analyzeWith(ctx, img, buildTeamPrompt(game, home, away))
+}
+
+// MatchTeams finds which read side belongs to each line-up. At least half of
+// each team's players (rounded up) must be on their side.
+func MatchTeams(res *OCRResult, home, away []ExpectedPlayer) (int, int, error) {
+	if len(res.Players) != 2 {
+		return -1, -1, fmt.Errorf("we could not find exactly two teams on the screenshot")
+	}
+	count := func(side int, team []ExpectedPlayer) int {
+		n := 0
+		for _, p := range team {
+			for _, name := range strings.Split(res.Players[side].Name, ",") {
+				if NamesMatch(strings.TrimSpace(name), p.Gamertag) {
+					n++
+					break
+				}
+			}
+		}
+		return n
+	}
+	need := func(team []ExpectedPlayer) int { return (len(team) + 1) / 2 }
+	h0, h1, a0, a1 := count(0, home), count(1, home), count(0, away), count(1, away)
+	switch {
+	case h0 >= need(home) && a1 >= need(away) && h0+a1 >= h1+a0:
+		return 0, 1, nil
+	case h1 >= need(home) && a0 >= need(away):
+		return 1, 0, nil
+	case max(h0, h1) < need(home) && max(a0, a1) < need(away):
+		return -1, -1, fmt.Errorf("not enough names from either team are on the screenshot")
+	case max(h0, h1) < need(home):
+		return -1, -1, fmt.Errorf("not enough of the home team's names are on the screenshot")
+	default:
+		return -1, -1, fmt.Errorf("not enough of the away team's names are on the screenshot")
+	}
+}
+
 // AnalyzeScreenshot sends a result screenshot to Gemini and returns what it read.
 func AnalyzeScreenshot(ctx context.Context, img []byte, game *Game, expected []ExpectedPlayer) (*OCRResult, error) {
 	mime := http.DetectContentType(img)
@@ -134,7 +200,16 @@ func AnalyzeScreenshot(ctx context.Context, img []byte, game *Game, expected []E
 	default:
 		return nil, fmt.Errorf("unsupported image type %s", mime)
 	}
-	prompt := buildPrompt(game, expected)
+	return analyzeWith(ctx, img, buildPrompt(game, expected))
+}
+
+func analyzeWith(ctx context.Context, img []byte, prompt string) (*OCRResult, error) {
+	mime := http.DetectContentType(img)
+	switch mime {
+	case "image/jpeg", "image/png", "image/webp":
+	default:
+		return nil, fmt.Errorf("unsupported image type %s", mime)
+	}
 
 	// Providers are tried in order (OCR_PROVIDERS, default gemini,claude). Each
 	// retries its own temporary errors; a second company means one provider's

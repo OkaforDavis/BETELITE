@@ -18,8 +18,9 @@ const UnfinishedP2PStatuses = `('ready','submitted','disputed','review')`
 // ActiveP2PMatch returns the id of the player's unfinished 1v1, or "".
 func ActiveP2PMatch(ctx context.Context, q querier, uid string) (string, error) {
 	var id string
-	err := q.QueryRow(ctx, `SELECT id FROM matches WHERE kind = 'p2p' AND status IN `+UnfinishedP2PStatuses+`
-		AND (home_id = $1 OR away_id = $1) ORDER BY created_at LIMIT 1`, uid).Scan(&id)
+	err := q.QueryRow(ctx, `SELECT id FROM matches m WHERE kind = 'p2p' AND status IN `+UnfinishedP2PStatuses+`
+		AND (home_id = $1 OR away_id = $1 OR EXISTS (SELECT 1 FROM lineups l WHERE l.ref = m.challenge_id AND l.user_id = $1))
+		ORDER BY created_at LIMIT 1`, uid).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}

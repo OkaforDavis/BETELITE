@@ -30,6 +30,7 @@ type RoomView struct {
 
 type roomRow struct {
 	game, home, away, status string
+	challenge                string
 	code, pass, link, by     string
 	at                       *time.Time
 	homeGameID, awayGameID   string
@@ -37,13 +38,13 @@ type roomRow struct {
 
 func loadRoom(ctx context.Context, matchID string) (*roomRow, error) {
 	var r roomRow
-	err := db.Pool.QueryRow(ctx, `SELECT m.game, m.home_id, COALESCE(m.away_id,''), m.status,
+	err := db.Pool.QueryRow(ctx, `SELECT m.game, m.home_id, COALESCE(m.away_id,''), m.status, COALESCE(m.challenge_id,''),
 		COALESCE(m.room_code,''), COALESCE(m.room_pass,''), COALESCE(m.room_link,''), COALESCE(m.room_by,''), m.room_at,
 		COALESCE(hg.ingame_id,''), COALESCE(ag.ingame_id,'')
 		FROM matches m
 		LEFT JOIN game_profiles hg ON hg.user_id = m.home_id AND hg.game = m.game
 		LEFT JOIN game_profiles ag ON ag.user_id = m.away_id AND ag.game = m.game
-		WHERE m.id = $1`, matchID).Scan(&r.game, &r.home, &r.away, &r.status,
+		WHERE m.id = $1`, matchID).Scan(&r.game, &r.home, &r.away, &r.status, &r.challenge,
 		&r.code, &r.pass, &r.link, &r.by, &r.at, &r.homeGameID, &r.awayGameID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, userErr(404, "Match not found")
@@ -59,7 +60,8 @@ func GetRoom(ctx context.Context, matchID, uid string, admin bool) (*RoomView, e
 		return nil, err
 	}
 	player := uid == r.home || uid == r.away
-	if !player && !admin {
+	teammate := !player && InLineup(ctx, r.challenge, uid) != ""
+	if !player && !teammate && !admin {
 		return nil, userErr(403, "Only the two players can see the room")
 	}
 	g := GameByID(r.game)
@@ -169,7 +171,13 @@ func SetRoom(ctx context.Context, matchID, uid string, in RoomInput) (*RoomView,
 		db.Pool.QueryRow(ctx, "SELECT COALESCE(username,'Your opponent') FROM users WHERE id = $1", uid).Scan(&name)
 		Notify(opp, "match_room", "Room ready", name+" created the "+g.Short+" room. Open the match to join.", "/match/"+matchID, map[string]any{"matchId": matchID})
 	}
-	pushRoom(matchID, r.home, r.away)
+	team := allLineupIDs(ctx, r.challenge)
+	for _, p := range team {
+		if p != uid && p != r.home && p != r.away {
+			Notify(p, "match_room", "Room ready", "The room for your team match is up. Open the match to join.", "/match/"+matchID, map[string]any{"matchId": matchID})
+		}
+	}
+	pushRoom(matchID, append([]string{r.home, r.away}, team...)...)
 	return GetRoom(ctx, matchID, uid, false)
 }
 
