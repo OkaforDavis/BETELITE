@@ -100,6 +100,30 @@ function mountShell() {
   });
 }
 
+// ── Holiday themes ──────────────────────────────────────────────────
+// The holiday script (Doodle logo, greeting, snow, hidden gifts) is ~70 KB, so
+// it is only downloaded on holiday dates, once the app is idle. ?holiday=<id>
+// previews a theme any day. The matching dates live in holidays.js too.
+const EID = { 2026: [[3, 20], [5, 27]], 2027: [[3, 10], [5, 17]], 2028: [[2, 27], [5, 5]], 2029: [[2, 14], [4, 24]], 2030: [[2, 4], [4, 13]], 2031: [[1, 24], [4, 2]], 2032: [[1, 14], [3, 22]] };
+function holidayWindow(d = new Date()) {
+  const y = d.getFullYear(), t = new Date(y, d.getMonth(), d.getDate()).getTime();
+  const near = (m, day, before, after) => { const c = new Date(y, m - 1, day).getTime(); return t >= c - before * 864e5 && t <= c + after * 864e5; };
+  const md = (m1, d1, m2, d2) => t >= new Date(y, m1 - 1, d1).getTime() && t <= new Date(y, m2 - 1, d2).getTime();
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const easter = [Math.floor((h + l - 7 * m + 114) / 31), ((h + l - 7 * m + 114) % 31) + 1];
+  const nov1 = new Date(y, 10, 1).getDay(), bf = 1 + ((4 - nov1 + 7) % 7) + 22;
+  return md(12, 1, 12, 31) || md(1, 1, 1, 3) || md(2, 12, 2, 15) || md(3, 4, 3, 7) || md(9, 30, 10, 2) || near(easter[0], easter[1], 2, 1)
+    || near(11, bf, 0, 3) || (EID[y] || []).some(([mo, da]) => near(mo, da, 1, 2));
+}
+function loadHolidays() {
+  const preview = /[?&]holiday=/.test(location.search);
+  if (!preview && !holidayWindow()) return;
+  window.CrestHolidaysConfig = { brand: 'crestarena' };
+  const go = () => import('./holidays.js').catch(() => {});
+  if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 4000 }); else setTimeout(go, 1500);
+}
+
 // ── Realtime ────────────────────────────────────────────────────────
 function wireRealtime() {
   rt.connect(currentToken);
@@ -216,6 +240,7 @@ async function onUser(user) {
   wireRealtime();
   installPullToRefresh(async () => { await Promise.all([refreshProfile(), refreshCurrent(), refreshUnread()]); await rerender(); });
   await startRouter();
+  loadHolidays();
   refreshCurrent();
   refreshUnread();
   handleDepositReturn();

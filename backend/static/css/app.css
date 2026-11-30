@@ -65,6 +65,17 @@ svg:not([width]) { width: 18px; height: 18px; flex: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; }
 a { color: var(--brand); text-decoration: none; }
+
+/* Holiday themes: holidays.js puts holiday-<id> on <html>. Accents only; the brand green stays. */
+html.holiday-christmas .tab.active::before { background: linear-gradient(90deg, #e0242e 0 33%, #fff 33% 66%, #2ecc71 66%); box-shadow: 0 0 10px rgba(224, 36, 46, .6); }
+html.holiday-christmas .appbar { background-image: radial-gradient(120% 140% at 0% 0%, rgba(224, 36, 46, .16), transparent 55%), radial-gradient(120% 140% at 100% 0%, rgba(46, 204, 113, .12), transparent 55%); }
+html.holiday-christmas .card.highlight { border-color: rgba(224, 36, 46, .35); }
+html.holiday-newyear .tab.active::before, html.holiday-blackfriday .tab.active::before, html.holiday-eid-fitr .tab.active::before, html.holiday-eid-adha .tab.active::before { background: #F2C14E; box-shadow: 0 0 10px rgba(242, 193, 78, .6); }
+html.holiday-valentine .tab.active::before { background: #ff4d8d; box-shadow: 0 0 10px rgba(255, 77, 141, .6); }
+html.holiday-ghindependence .tab.active::before { background: linear-gradient(90deg, #CE1126 0 33%, #FCD116 33% 66%, #006B3F 66%); }
+html.holiday-ngindependence .tab.active::before { background: linear-gradient(90deg, #008751 0 33%, #fff 33% 66%, #008751 66%); }
+@media (max-width: 440px) { .appbar .ch-chip .ch-cs { display: none; } .appbar .ch-chip { padding: 0 6px; } .appbar .ch-doodled > img { height: 22px !important; } }
+.appbar .icon-btn, .appbar .balance-pill { flex: none; }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
 .num { font-variant-numeric: tabular-nums; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
