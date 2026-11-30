@@ -3,6 +3,7 @@ package routes
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -36,6 +37,9 @@ type challengeView struct {
 	Prize           int64                   `json:"prize"`
 	CreatedAt       time.Time               `json:"createdAt"`
 	Settings        *services.MatchSettings `json:"settings,omitempty"` // room settings the poster picked (CODM)
+	TeamSize        int                     `json:"teamSize,omitempty"` // 2 = 2v2 ...
+	TeamName        string                  `json:"teamName,omitempty"`
+	Lineup          []services.LineupPlayer `json:"lineup,omitempty"`
 	SettingsSummary string                  `json:"settingsSummary,omitempty"`
 }
 
@@ -56,13 +60,15 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 	// Open challenges waiting for an opponent.
 	lobby.Get("/", func(c *fiber.Ctx) error {
 		rows, err := db.Pool.Query(c.Context(), `
-			SELECT e.challenge_id, e.creator_id, u.username, COALESCE(gp.gamertag,''), COALESCE(u.avatar_url,''), COALESCE(e.game,''), e.kind, e.amount, COALESCE(e.currency,'NGN'), e.created_at, e.settings
+			SELECT e.challenge_id, e.creator_id, u.username, COALESCE(gp.gamertag,''), COALESCE(u.avatar_url,''), COALESCE(e.game,''), e.kind, e.amount, COALESCE(e.currency,'NGN'), e.created_at, e.settings, e.team_size, COALESCE(e.home_team,'')
 			FROM escrow e
 			JOIN users u ON u.id = e.creator_id
 			LEFT JOIN game_profiles gp ON gp.user_id = e.creator_id AND gp.game = e.game
 			WHERE e.status = 'waiting'
 			AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.kind = 'p2p' AND m.status IN `+services.UnfinishedP2PStatuses+`
-				AND (m.home_id = e.creator_id OR m.away_id = e.creator_id))
+				AND (m.home_id = e.creator_id OR m.away_id = e.creator_id
+					OR EXISTS (SELECT 1 FROM lineups l JOIN lineups mine ON mine.user_id = l.user_id
+						WHERE l.ref = m.challenge_id AND mine.ref = e.challenge_id)))
 			ORDER BY e.created_at DESC LIMIT 100`)
 		if err != nil {
 			return fail(c, err)
@@ -72,7 +78,10 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 		for rows.Next() {
 			var ch challengeView
 			var settings []byte
-			if rows.Scan(&ch.ID, &ch.CreatorID, &ch.CreatorName, &ch.CreatorTag, &ch.CreatorAvatar, &ch.Game, &ch.Kind, &ch.Amount, &ch.Currency, &ch.CreatedAt, &settings) == nil {
+			if rows.Scan(&ch.ID, &ch.CreatorID, &ch.CreatorName, &ch.CreatorTag, &ch.CreatorAvatar, &ch.Game, &ch.Kind, &ch.Amount, &ch.Currency, &ch.CreatedAt, &settings, &ch.TeamSize, &ch.TeamName) == nil {
+				if ch.TeamSize > 1 {
+					ch.Lineup, _ = services.Lineup(c.Context(), db.Pool, ch.ID, "home", ch.Game)
+				}
 				ch.Settings = services.ParseSettings(settings)
 				ch.SettingsSummary = services.SettingsSummary(ch.Game, ch.Settings)
 				if g := services.GameByID(ch.Game); g != nil {
@@ -99,6 +108,11 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 			Kind   string `json:"kind"` // "" | stake | bounty
 			// Room settings (CODM): mode, map, score/time limit, loadout rules.
 			Settings *services.MatchSettings `json:"settings"`
+			// Team match: size (2 = 2v2 ...), a saved team (optional) and the
+			// other players (user ids or usernames; the poster is added).
+			TeamSize int      `json:"teamSize"`
+			TeamID   string   `json:"teamId"`
+			Lineup   []string `json:"lineup"`
 		}
 		if err := c.BodyParser(&req); err != nil {
 			return utils.SendError(c, 400, "Invalid request")
@@ -109,7 +123,16 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 		if game == nil {
 			return utils.SendError(c, 400, "Choose a supported game")
 		}
-		settings, err := services.CleanSettings(game.ID, req.Settings, "1v1")
+		size := "1v1"
+		if req.TeamSize > 1 {
+			size = fmt.Sprintf("%dv%d", req.TeamSize, req.TeamSize)
+			if req.Kind != "bounty" {
+				req.Amount = 0 // team matches are friendly or bounty
+			}
+		} else {
+			req.TeamSize = 1
+		}
+		settings, err := services.CleanSettings(game.ID, req.Settings, size)
 		if err != nil {
 			return fail(c, err)
 		}
@@ -153,13 +176,24 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 			return fail(c, err)
 		}
 		defer tx.Rollback(ctx)
-		if err := services.LockPlayers(ctx, tx, uid); err != nil {
+		lineup, teamName := []string{uid}, ""
+		if req.TeamSize > 1 {
+			if lineup, teamName, err = services.ResolveLineup(ctx, tx, uid, game.ID, req.TeamID, req.TeamSize, req.Lineup); err != nil {
+				return fail(c, err)
+			}
+			if teamName == "" {
+				teamName = "Team " + services.Username(ctx, uid)
+			}
+		}
+		if err := services.LockPlayers(ctx, tx, lineup...); err != nil {
 			return fail(c, err)
 		}
-		if busy, err := services.ActiveP2PMatch(ctx, tx, uid); err != nil {
+		if busy, err := services.LineupBusy(ctx, tx, lineup); err != nil {
 			return fail(c, err)
+		} else if busy == uid {
+			return utils.SendError(c, 409, "Finish your current match first (upload or confirm its result), then post a new challenge")
 		} else if busy != "" {
-			return utils.SendError(c, 409, "Finish your current 1v1 first (upload or confirm its result), then post a new challenge")
+			return utils.SendError(c, 409, services.Username(ctx, busy)+" is in another match right now")
 		}
 		var fee int64
 		if kind == "bounty" {
@@ -181,22 +215,33 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 				return fail(c, err)
 			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO escrow (challenge_id, creator_id, amount, pool, status, game, currency, kind, fee, settings)
-			VALUES ($1,$2,$3,$3,'waiting',$4,$5,$6,$7,$8::jsonb)`, id, uid, req.Amount, game.ID, currency, kind, fee, services.SettingsJSON(settings)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO escrow (challenge_id, creator_id, amount, pool, status, game, currency, kind, fee, settings, team_size, home_team)
+			VALUES ($1,$2,$3,$3,'waiting',$4,$5,$6,$7,$8::jsonb,$9,NULLIF($10,''))`, id, uid, req.Amount, game.ID, currency, kind, fee, services.SettingsJSON(settings), req.TeamSize, teamName); err != nil {
 			return fail(c, err)
+		}
+		if req.TeamSize > 1 {
+			if err := services.SaveLineup(ctx, tx, id, "home", lineup); err != nil {
+				return fail(c, err)
+			}
 		}
 		if err := tx.Commit(ctx); err != nil {
 			return fail(c, err)
 		}
 
 		ws.BroadcastEvent(hub, "lobby_new_challenge", fiber.Map{"id": id, "game": game.ID})
+		for _, p := range lineup[1:] {
+			services.Notify(p, "team_challenge", fmt.Sprintf("You're in a %s challenge", size),
+				services.Username(ctx, uid)+" put you in "+teamName+" for a "+game.Short+" "+size+". You'll be told when another team accepts.", "/play?tab=open", nil)
+		}
 		return utils.SendSuccess(c, fiber.Map{"challengeId": id})
 	})
 
 	// Accept a challenge: stake is matched and a verified match is created.
 	lobby.Post("/accept", middleware.RateLimitMatchCreation(), func(c *fiber.Ctx) error {
 		var req struct {
-			ChallengeID string `json:"challengeId"`
+			ChallengeID string   `json:"challengeId"`
+			TeamID      string   `json:"teamId"` // team challenges: my saved team (optional)
+			Lineup      []string `json:"lineup"` // ...and my players
 		}
 		if err := c.BodyParser(&req); err != nil || req.ChallengeID == "" {
 			return utils.SendError(c, 400, "Invalid request")
@@ -212,14 +257,41 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 
 		// Lock both players before the challenge, so two accepts involving the
 		// same player run one after the other.
-		var poster string
-		if err := tx.QueryRow(ctx, "SELECT creator_id FROM escrow WHERE challenge_id = $1", req.ChallengeID).Scan(&poster); err != nil {
+		var poster, chGame string
+		var teamSize int
+		if err := tx.QueryRow(ctx, "SELECT creator_id, COALESCE(game,''), team_size FROM escrow WHERE challenge_id = $1", req.ChallengeID).Scan(&poster, &chGame, &teamSize); err != nil {
 			return utils.SendError(c, 409, "This challenge is no longer available")
 		}
 		if poster == uid {
 			return utils.SendError(c, 400, "You can't accept your own challenge")
 		}
-		if err := services.LockPlayers(ctx, tx, poster, uid); err != nil {
+		homeLineup, awayLineup, awayTeam := []string{poster}, []string{uid}, ""
+		if teamSize > 1 {
+			rows, err := tx.Query(ctx, "SELECT user_id FROM lineups WHERE ref = $1 AND side = 'home'", req.ChallengeID)
+			if err != nil {
+				return fail(c, err)
+			}
+			homeLineup = homeLineup[:0]
+			for rows.Next() {
+				var id string
+				if rows.Scan(&id) == nil {
+					homeLineup = append(homeLineup, id)
+				}
+			}
+			rows.Close()
+			if awayLineup, awayTeam, err = services.ResolveLineup(ctx, tx, uid, chGame, req.TeamID, teamSize, req.Lineup); err != nil {
+				return fail(c, err)
+			}
+			for _, id := range awayLineup {
+				if slices.Contains(homeLineup, id) {
+					return utils.SendError(c, 400, services.Username(ctx, id)+" is in the other team")
+				}
+			}
+			if awayTeam == "" {
+				awayTeam = "Team " + services.Username(ctx, uid)
+			}
+		}
+		if err := services.LockPlayers(ctx, tx, append(append([]string{}, homeLineup...), awayLineup...)...); err != nil {
 			return fail(c, err)
 		}
 
@@ -243,6 +315,13 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 			return fail(c, err)
 		} else if busy != "" {
 			return utils.SendError(c, 409, "This player is in another match right now. Try another challenge.")
+		}
+		if teamSize > 1 {
+			if busy, err := services.LineupBusy(ctx, tx, append(append([]string{}, homeLineup...), awayLineup...)); err != nil {
+				return fail(c, err)
+			} else if busy != "" {
+				return utils.SendError(c, 409, services.Username(ctx, busy)+" is in another match right now")
+			}
 		}
 		if services.GameByID(game) == nil {
 			return utils.SendError(c, 400, "This challenge is for an unsupported game")
@@ -285,9 +364,14 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 		if bounty {
 			pool = "amount"
 		}
-		if _, err := tx.Exec(ctx, "UPDATE escrow SET acceptor_id = $1, pool = "+pool+", status = 'held', match_id = $2 WHERE id = $3",
-			uid, matchID, escrowID); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE escrow SET acceptor_id = $1, pool = "+pool+", status = 'held', match_id = $2, away_team = NULLIF($4,'') WHERE id = $3",
+			uid, matchID, escrowID, awayTeam); err != nil {
 			return fail(c, err)
+		}
+		if teamSize > 1 {
+			if err := services.SaveLineup(ctx, tx, req.ChallengeID, "away", awayLineup); err != nil {
+				return fail(c, err)
+			}
 		}
 		closedPoster, err := services.CloseOpenChallenges(ctx, tx, creator, req.ChallengeID)
 		if err != nil {
@@ -296,6 +380,17 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 		closedMine, err := services.CloseOpenChallenges(ctx, tx, uid, "")
 		if err != nil {
 			return fail(c, err)
+		}
+		// Team players' own open challenges close too (one match at a time).
+		for _, p := range append(append([]string{}, homeLineup...), awayLineup...) {
+			if p == creator || p == uid {
+				continue
+			}
+			more, err := services.CloseOpenChallenges(ctx, tx, p, "")
+			if err != nil {
+				return fail(c, err)
+			}
+			closedMine = append(closedMine, more...)
 		}
 		if err := tx.Commit(ctx); err != nil {
 			return fail(c, err)
@@ -312,6 +407,14 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 		services.Notify(creator, "challenge_accepted", "Challenge accepted! ⚔️",
 			services.Username(ctx, uid)+" accepted your "+what+". Play the match and upload the final result screen within 3 hours."+closedNote(len(closedPoster)),
 			"/match/"+matchID, map[string]any{"matchId": matchID})
+		if teamSize > 1 {
+			for _, p := range append(append([]string{}, homeLineup...), awayLineup...) {
+				if p != creator && p != uid {
+					services.Notify(p, "team_match", fmt.Sprintf("Your %dv%d is on! ⚔️", teamSize, teamSize),
+						"Get into the room with your team. Any of you can upload the final scoreboard within 3 hours.", "/match/"+matchID, map[string]any{"matchId": matchID})
+				}
+			}
+		}
 		return utils.SendSuccess(c, fiber.Map{"matchId": matchID})
 	})
 
@@ -352,6 +455,7 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 				return fail(c, err)
 			}
 		}
+		tx.Exec(ctx, "DELETE FROM lineups WHERE ref = $1", req.ChallengeID)
 		if _, err := tx.Exec(ctx, "UPDATE escrow SET status = 'cancelled' WHERE challenge_id = $1", req.ChallengeID); err != nil {
 			return fail(c, err)
 		}

@@ -9,6 +9,7 @@ import { navigate } from '../router.js';
 import { refreshProfile, refreshCurrent } from '../app.js';
 import * as rt from '../realtime.js';
 import { settingsPicker, bindSettingsPicker } from '../roomsettings.js';
+import { myTeams, sizesFor, sizeLabel, lineupPicker, bindLineupPicker, lineupSheet } from '../teams.js';
 
 const WIN_PCT = 80;
 const QUICK = { NGN: [500, 1000, 2000, 5000], GHS: [10, 20, 50, 100] };
@@ -22,6 +23,7 @@ export default async function play(view, { query }) {
       <div><div class="h1">${store.get().stakingEnabled ? 'Play 1v1' : store.get().bountyEnabled ? '1v1 & Bounties' : 'Friendly 1v1'}</div><div class="muted small" style="margin-top:4px">${store.get().stakingEnabled ? `Stake, play, upload the result. Winner takes ${WIN_PCT}%.` : store.get().bountyEnabled ? 'Free friendlies, or post a bounty: anyone who beats you takes it. Accepting is always free.' : 'Free 1v1 matches. Challenge a player, play, upload the result.'}</div></div>
     </div>
     <button class="btn primary block" style="margin-top:16px" id="new">${ic('plus')} Post a challenge</button>
+    <a class="row small" href="/teams" style="gap:6px;justify-content:center;margin-top:10px">${ic('users')} Teams: 2v2 to 5v5</a>
     <div class="seg" style="margin-top:20px" role="tablist">
       <button role="tab" data-tab="open">Open challenges</button>
       <button role="tab" data-tab="mine">My matches</button>
@@ -52,8 +54,8 @@ export default async function play(view, { query }) {
         <div class="list-row">
           ${avatar(c.creatorName, c.creatorAvatar, c.creatorId === uid ? 'me' : '')}
           <div class="grow">
-            <div class="h3 ellipsis">${c.creatorId === uid ? 'Your challenge' : c.creatorName}</div>
-            <div class="small muted ellipsis">${c.amount ? '' : 'Friendly · '}${c.gameName} · ${c.creatorTag || '—'} · ${timeAgo(c.createdAt)}</div>
+            <div class="h3 ellipsis">${c.creatorId === uid ? 'Your challenge' : c.teamSize > 1 ? c.teamName : c.creatorName}</div>
+            <div class="small muted ellipsis">${c.teamSize > 1 ? html`<b class="brand-text">${sizeLabel(c.teamSize)}</b> · ` : ''}${c.amount ? '' : 'Friendly · '}${c.gameName} · ${c.teamSize > 1 ? (c.lineup || []).map((p) => p.username).join(', ') : c.creatorTag || '—'} · ${timeAgo(c.createdAt)}</div>
             ${c.settingsSummary ? html`<div class="tiny brand-text ellipsis" style="margin-top:2px">${ic('target')} ${c.settingsSummary}</div>` : ''}
           </div>
           ${c.amount ? html`<div style="text-align:right">${c.kind === 'bounty' ? html`
@@ -92,6 +94,7 @@ export default async function play(view, { query }) {
 
   async function accept(c, btn) {
     const profile = store.get().profile;
+    if (c.teamSize > 1) return acceptTeam(c, btn);
     if (!c.amount) return acceptFree(c, btn);
     if (c.kind === 'bounty') return acceptBounty(c, btn);
     if (needsConsent(profile)) return consentGate(profile, () => refreshProfile());
@@ -129,6 +132,25 @@ export default async function play(view, { query }) {
     busy(btn, async () => {
       const { matchId } = await post('/lobby/accept', { challengeId: c.id });
       toast("Bounty accepted. It's game time!", 'ok');
+      refreshCurrent();
+      navigate('/match/' + matchId);
+    });
+  }
+
+  // Team challenge: pick my line-up (saved team or quick team), then accept.
+  async function acceptTeam(c, btn) {
+    const profile = store.get().profile;
+    if (c.amount && needsConsent(profile)) return consentGate(profile, () => refreshProfile());
+    if (!hasGameProfile(c.game)) return gameIdSheet(c.game, () => acceptTeam(c, btn));
+    const pick = await lineupSheet({
+      game: c.game, size: c.teamSize, title: `Play ${c.teamName} (${sizeLabel(c.teamSize)})`,
+      sub: c.amount ? `Beat them and your team splits ${money(c.prize, c.currency)}. Free to accept.` : 'A free friendly team match. Play within 3 hours.',
+      confirm: 'Accept with this line-up',
+    });
+    if (!pick) return;
+    busy(btn, async () => {
+      const { matchId } = await post('/lobby/accept', { challengeId: c.id, teamId: pick.teamId, lineup: pick.lineup });
+      toast("Team match on! Your players got a notification.", 'ok');
       refreshCurrent();
       navigate('/match/' + matchId);
     });
@@ -241,6 +263,8 @@ function createFreeOrBounty(onDone) {
     <form id="cc">
       <span class="label">Game</span>
       <div id="games">${gameChips(game)}</div>
+      <div id="size-slot"></div>
+      <div id="team-slot"></div>
       <div id="settings-slot">${settingsPicker(game, '1v1')}</div>
       <div class="field" style="margin-top:18px"><span class="label">Type</span>
         <div class="seg" id="kind"><button type="button" data-k="friendly" class="active">Friendly</button><button type="button" data-k="bounty">${ic('zap')} Bounty</button></div></div>
@@ -265,7 +289,12 @@ function createFreeOrBounty(onDone) {
         const fee = Math.ceil(prize * feePct / 100);
         root.querySelector('#bounty-box').hidden = kind !== 'bounty';
         root.querySelector('#go').textContent = kind === 'bounty' ? `Post bounty · ${money(prize + fee, cur)}` : 'Post challenge';
-        rules.innerHTML = String(kind === 'bounty' ? html`
+        if (size > 1) {
+          rules.innerHTML = String(html`
+            <li class="ok">${ic('check')}<span>Play a <b>${sizeLabel(size)} against another team</b> of real players (not bots)</span></li>
+            <li class="ok">${ic('check')}<span>Any player in your line-up uploads the <b>final scoreboard</b> showing both teams within 3 hours</span></li>
+            <li class="ok">${ic('check')}<span>${kind === 'bounty' ? 'If they beat you, their players <b>split the bounty</b> equally. Win or draw and it comes back to you.' : 'The other captain has 15 minutes to dispute, then the result is final'}</span></li>`);
+        } else rules.innerHTML = String(kind === 'bounty' ? html`
           <li class="ok">${ic('check')}<span>Anyone can accept <b>for free</b>. If they beat you, they take the bounty.</span></li>
           <li class="ok">${ic('check')}<span>If you win or draw, the bounty <b>comes back to you</b>. You can never win money from a bounty.</span></li>
           <li class="ok">${ic('check')}<span>The ${feePct}% hosting fee is kept only if the match is played. Cancelled or expired bounties are refunded in full.</span></li>
@@ -281,11 +310,25 @@ function createFreeOrBounty(onDone) {
           <div class="tiny faint" style="margin-top:6px">Win or draw: ${money(prize, cur)} returns to you. Lose: your challenger gets it.</div>`);
       };
       let readSettings = bindSettingsPicker(root, game);
+      let size = 1, teams = [], readLineup = () => ({ teamId: '', lineup: [] });
+      myTeams().then((t) => { teams = t; });
+      // 1v1 or a team size the game supports; team sizes show the line-up picker.
+      const drawSize = () => {
+        const sizes = sizesFor(game);
+        if (!sizes.includes(size)) size = 1;
+        root.querySelector('#size-slot').innerHTML = sizes.length ? String(html`<div class="field" style="margin-top:16px"><span class="label">Match size</span>
+          <div class="seg">${[1, ...sizes].map((n) => html`<button type="button" data-size="${n}" class="${n === size ? 'active' : ''}">${sizeLabel(n)}</button>`)}</div></div>`) : '';
+        root.querySelectorAll('[data-size]').forEach((b) => (b.onclick = async () => { size = +b.dataset.size; teams = await myTeams(); drawSize(); update(); }));
+        root.querySelector('#team-slot').innerHTML = size > 1 ? String(html`<div class="field"><span class="label">Your team</span>${lineupPicker(game, size, teams)}</div>`) : '';
+        readLineup = size > 1 ? bindLineupPicker(root, game, teams) : () => ({ teamId: '', lineup: [] });
+        root.querySelector('#settings-slot').innerHTML = String(settingsPicker(game, size > 1 ? sizeLabel(size) : '1v1'));
+        readSettings = bindSettingsPicker(root, game);
+      };
+      drawSize();
       const bindGames = () => root.querySelectorAll('[data-game]').forEach((b) => (b.onclick = () => {
         game = b.dataset.game;
         root.querySelector('#games').innerHTML = String(gameChips(game));
-        root.querySelector('#settings-slot').innerHTML = String(settingsPicker(game, '1v1'));
-        readSettings = bindSettingsPicker(root, game);
+        drawSize();
         bindGames();
       }));
       bindGames();
@@ -309,7 +352,8 @@ function createFreeOrBounty(onDone) {
         }
         busy(e.target.querySelector('[type=submit]'), async () => {
           const settings = readSettings();
-          await post('/lobby/create', kind === 'bounty' ? { game, amount: amount * 100, kind: 'bounty', settings } : { game, amount: 0, settings });
+          const team = size > 1 ? { teamSize: size, ...readLineup() } : {};
+          await post('/lobby/create', kind === 'bounty' ? { game, amount: amount * 100, kind: 'bounty', settings, ...team } : { game, amount: 0, settings, ...team });
           close();
           toast(kind === 'bounty' ? 'Bounty posted. We’ll notify you when someone takes it on.' : 'Challenge posted. We’ll notify you when someone accepts.');
           refreshProfile();

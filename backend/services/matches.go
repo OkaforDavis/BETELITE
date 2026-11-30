@@ -70,6 +70,12 @@ type MatchView struct {
 	ThirdPlace      bool           `json:"thirdPlace,omitempty"` // knockout 3rd-place match
 	Settings        *MatchSettings `json:"settings,omitempty"`   // room settings (CODM)
 	SettingsSummary string         `json:"settingsSummary,omitempty"`
+	ChallengeID     string         `json:"-"`
+	TeamSize        int            `json:"teamSize,omitempty"` // 2 = 2v2 ... (captains are home/away)
+	HomeTeam        string         `json:"homeTeam,omitempty"`
+	AwayTeam        string         `json:"awayTeam,omitempty"`
+	HomeLineup      []LineupPlayer `json:"homeLineup,omitempty"`
+	AwayLineup      []LineupPlayer `json:"awayLineup,omitempty"`
 	Status          string         `json:"status"`
 	ScoreHome       *int           `json:"scoreHome"`
 	ScoreAway       *int           `json:"scoreAway"`
@@ -104,7 +110,8 @@ SELECT m.id, m.kind, m.game, m.home_id, COALESCE(hu.username,''), COALESCE(hg.ga
        COALESCE(e.amount,0), COALESCE(e.pool,0), COALESCE(e.kind,''), COALESCE(e.currency, t.currency, 'NGN'),
        m.created_at, m.settled_at, m.third_place,
        CASE WHEN m.status = 'ready' THEN COALESCE(m.end_requested_by,'') ELSE '' END, m.end_requested_at, COALESCE(m.end_reason,''),
-       COALESCE(m.settings, e.settings, t.settings)
+       COALESCE(m.settings, e.settings, t.settings),
+       COALESCE(m.challenge_id,''), COALESCE(e.team_size,1), COALESCE(e.home_team,''), COALESCE(e.away_team,'')
 FROM matches m
 LEFT JOIN users hu ON hu.id = m.home_id
 LEFT JOIN users au ON au.id = m.away_id
@@ -123,7 +130,8 @@ func scanMatch(row pgx.Row) (*MatchView, error) {
 		&m.SubmittedBy, &m.DisputeDeadline, &m.PlayDeadline,
 		&m.DisputedBy, &m.DisputeReason, &m.InGameMatchID,
 		&m.Stake, &m.Pool, &m.EscrowKind, &m.Currency, &m.CreatedAt, &m.SettledAt, &m.ThirdPlace,
-		&m.EndRequestedBy, &m.EndRequestedAt, &m.EndReason, &settings)
+		&m.EndRequestedBy, &m.EndRequestedAt, &m.EndReason, &settings,
+		&m.ChallengeID, &m.TeamSize, &m.HomeTeam, &m.AwayTeam)
 	if err != nil {
 		return nil, err
 	}
@@ -164,19 +172,23 @@ func GetMatch(ctx context.Context, id string) (*MatchView, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, userErr(404, "Match not found")
 	}
+	if err == nil && m.TeamSize > 1 {
+		m.HomeLineup, _ = Lineup(ctx, db.Pool, m.ChallengeID, "home", m.Game)
+		m.AwayLineup, _ = Lineup(ctx, db.Pool, m.ChallengeID, "away", m.Game)
+	}
 	return m, err
 }
 
 // UserMatches lists a player's matches: active ones first, then recent history.
 func UserMatches(ctx context.Context, uid string, limit int) ([]*MatchView, error) {
-	return queryMatches(ctx, `WHERE (m.home_id = $1 OR m.away_id = $1)
+	return queryMatches(ctx, `WHERE (m.home_id = $1 OR m.away_id = $1 OR EXISTS (SELECT 1 FROM lineups l WHERE l.ref = m.challenge_id AND l.user_id = $1))
 		ORDER BY (m.status IN ('ready','submitted','disputed','review')) DESC, m.created_at DESC LIMIT $2`, uid, limit)
 }
 
 // CurrentMatch is the match the player is meant to play or act on right now:
 // the oldest unfinished match they are part of (lowest tournament round first).
 func CurrentMatch(ctx context.Context, uid string) (*MatchView, error) {
-	ms, err := queryMatches(ctx, `WHERE (m.home_id = $1 OR m.away_id = $1)
+	ms, err := queryMatches(ctx, `WHERE (m.home_id = $1 OR m.away_id = $1 OR EXISTS (SELECT 1 FROM lineups l WHERE l.ref = m.challenge_id AND l.user_id = $1))
 		AND m.away_id IS NOT NULL AND m.status IN ('ready','submitted','disputed','review')
 		ORDER BY m.created_at, COALESCE(m.round,0) LIMIT 1`, uid)
 	if err != nil || len(ms) == 0 {
@@ -278,7 +290,16 @@ func SubmitResult(ctx context.Context, matchID, uid string, img []byte) (*MatchV
 	if err != nil {
 		return nil, err
 	}
-	if uid != m.HomeID && uid != m.AwayID {
+	side := ""
+	switch {
+	case uid == m.HomeID:
+		side = "home"
+	case uid == m.AwayID:
+		side = "away"
+	case m.TeamSize > 1:
+		side = InLineup(ctx, m.ChallengeID, uid)
+	}
+	if side == "" {
 		return nil, userErr(403, "You are not a player in this match")
 	}
 	if m.Status != StatusReady {
@@ -297,19 +318,34 @@ func SubmitResult(ctx context.Context, matchID, uid string, img []byte) (*MatchV
 		return nil, userErr(409, "This screenshot has already been used for another match")
 	}
 
-	home, err := ExpectedFor(ctx, db.Pool, m.HomeID, m.Game)
-	if err != nil {
-		return nil, err
-	}
-	away, err := ExpectedFor(ctx, db.Pool, m.AwayID, m.Game)
-	if err != nil {
-		return nil, err
-	}
-	if home == nil || away == nil {
-		return nil, userErr(400, "Both players must save their %s name before a result can be verified", game.Short)
+	var homeTeam, awayTeam []ExpectedPlayer
+	var home, away *ExpectedPlayer
+	if m.TeamSize > 1 {
+		for _, p := range m.HomeLineup {
+			homeTeam = append(homeTeam, ExpectedPlayer{Gamertag: p.Gamertag})
+		}
+		for _, p := range m.AwayLineup {
+			awayTeam = append(awayTeam, ExpectedPlayer{Gamertag: p.Gamertag})
+		}
+		home, away = &ExpectedPlayer{Gamertag: nonEmpty(m.HomeTeam, m.HomeTag)}, &ExpectedPlayer{Gamertag: nonEmpty(m.AwayTeam, m.AwayTag)}
+	} else {
+		if home, err = ExpectedFor(ctx, db.Pool, m.HomeID, m.Game); err != nil {
+			return nil, err
+		}
+		if away, err = ExpectedFor(ctx, db.Pool, m.AwayID, m.Game); err != nil {
+			return nil, err
+		}
+		if home == nil || away == nil {
+			return nil, userErr(400, "Both players must save their %s name before a result can be verified", game.Short)
+		}
 	}
 
-	res, err := AnalyzeScreenshot(ctx, img, game, []ExpectedPlayer{*home, *away})
+	var res *OCRResult
+	if m.TeamSize > 1 {
+		res, err = AnalyzeTeamScreenshot(ctx, img, game, homeTeam, awayTeam)
+	} else {
+		res, err = AnalyzeScreenshot(ctx, img, game, []ExpectedPlayer{*home, *away})
+	}
 	if err != nil {
 		log.Printf("[OCR] match %s: %v", matchID, err)
 		return nil, userErr(502, "Our score reader is very busy right now. Nothing was lost: please tap Try again in a minute.")
@@ -325,8 +361,12 @@ func SubmitResult(ctx context.Context, matchID, uid string, img []byte) (*MatchV
 		return nil, userErr(422, "The screenshot is not clear enough to read the score. Upload a sharper, uncropped screenshot.")
 	}
 
-	hi, ai, err := MatchPlayers(res, *home, *away)
-	if err != nil {
+	var hi, ai int
+	if m.TeamSize > 1 {
+		if hi, ai, err = MatchTeams(res, homeTeam, awayTeam); err != nil {
+			return nil, userErr(422, "%s. The scoreboard must show the players of both teams, with names exactly as saved in their Game IDs.", capitalize(err.Error()))
+		}
+	} else if hi, ai, err = MatchPlayers(res, *home, *away); err != nil {
 		return nil, userErr(422, "%s. Make sure the screenshot shows both players' names exactly as saved in your Game IDs.", capitalize(err.Error()))
 	}
 	hp, ap := res.Players[hi], res.Players[ai]
@@ -384,9 +424,12 @@ func SubmitResult(ctx context.Context, matchID, uid string, img []byte) (*MatchV
 	if err != nil {
 		return nil, err
 	}
-	opponent := m.AwayID
-	if uid == m.AwayID {
-		opponent = m.HomeID
+	opponent, oppSide := m.AwayID, "away"
+	if side == "away" {
+		opponent, oppSide = m.HomeID, "home"
+	}
+	if m.TeamSize > 1 {
+		notifyLineup(ctx, m.ChallengeID, oppSide, opponent, "Result uploaded for your team match", "Your captain can confirm or dispute it within 15 minutes.", m.ID)
 	}
 	score := fmt.Sprintf("%s %d – %d %s", m.HomeTag, hp.Score, ap.Score, m.AwayTag)
 	Notify(opponent, "result_submitted", "Result submitted — check it",
@@ -534,6 +577,23 @@ func settleEscrow(ctx context.Context, tx pgx.Tx, challengeID, winner, homeID, a
 		return nil
 	}
 	if pool == 0 { // free friendly match: nothing to pay
+		_, err = tx.Exec(ctx, "UPDATE escrow SET status = 'paid_out' WHERE id = $1", escrowID)
+		return err
+	}
+	var teamSize int
+	tx.QueryRow(ctx, "SELECT team_size FROM escrow WHERE id = $1", escrowID).Scan(&teamSize)
+	if kind == "bounty" && teamSize > 1 && winner != "" && winner != creator {
+		side := "away"
+		if winner == homeID {
+			side = "home"
+		}
+		ids := lineupIDs(ctx, tx, challengeID, side)
+		if len(ids) == 0 {
+			ids = []string{winner}
+		}
+		if err := splitPrize(ctx, tx, ids, amount, currency, "bounty_win", challengeID, fmt.Sprintf(`{"bounty": %d, "currency": %q, "team": true}`, amount, currency)); err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, "UPDATE escrow SET status = 'paid_out' WHERE id = $1", escrowID)
 		return err
 	}

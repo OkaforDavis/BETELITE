@@ -7,6 +7,7 @@ import { tipButton, bindTipButtons } from '../tips.js';
 import { roomSlot, mountRoom } from '../room.js';
 import { chatSlot, mountChat } from '../chat.js';
 import { settingsBox } from '../roomsettings.js';
+import { lineupsBlock } from '../teams.js';
 
 const STEPS = ['Play', 'Result sent', 'Check', 'Final'];
 const stepIndex = { ready: 0, submitted: 1, disputed: 2, review: 2, confirmed: 3, void: 3 };
@@ -28,8 +29,15 @@ export default async function matchPage(view, { id }) {
 
   function draw() {
     const uid = store.get().profile.id;
-    const mine = uid === m.homeId || uid === m.awayId;
-    const opp = uid === m.homeId ? { name: m.awayName, tag: m.awayTag } : { name: m.homeName, tag: m.homeTag };
+    const captain = uid === m.homeId || uid === m.awayId;
+    // Team matches: line-up players act for their side too (room, chat, upload).
+    const sideOf = (id) => (id === m.homeId || (m.homeLineup || []).some((p) => p.userId === id) ? 'home'
+      : id === m.awayId || (m.awayLineup || []).some((p) => p.userId === id) ? 'away' : '');
+    const mySide = sideOf(uid);
+    const mine = !!mySide;
+    const team = m.teamSize > 1;
+    const opp = mySide === 'away' ? { name: team ? m.homeTeam : m.homeName, tag: m.homeTag } : { name: team ? m.awayTeam : m.awayName, tag: m.awayTag };
+    m._captain = captain; m._side = mySide; m._submitSide = sideOf(m.submittedBy);
     const step = stepIndex[m.status] ?? 0;
     const bounty = m.escrowKind === 'bounty';
     const prize = m.kind === 'p2p' ? (bounty ? m.stake : Math.floor((m.pool * 80) / 100)) : 0;
@@ -39,16 +47,17 @@ export default async function matchPage(view, { id }) {
 
       <div class="card pad-lg">
         <div class="row between">
-          <span class="eyebrow">${m.kind === 'p2p' ? '1v1' : m.thirdPlace ? '3rd-place match' : 'Round ' + m.round} · ${gameName(m.game)}</span>
+          <span class="eyebrow">${m.kind === 'p2p' ? (team ? `${m.teamSize}v${m.teamSize}` : '1v1') : m.thirdPlace ? '3rd-place match' : 'Round ' + m.round} · ${gameName(m.game)}</span>
           ${statusBadge(m.status, !mine)}
         </div>
         <div class="versus" style="margin:22px 0 18px">
           <div class="side ${m.winnerId === m.homeId ? 'winner' : ''}">${avatar(m.homeName, m.homeAvatar, 'lg ' + (m.homeId === uid ? 'me' : ''))}
-            <div class="name ellipsis">${m.homeId === uid ? 'You' : m.homeName}</div><div class="tag ellipsis">${m.homeTag}</div></div>
+            <div class="name ellipsis">${team ? m.homeTeam : m.homeId === uid ? 'You' : m.homeName}</div><div class="tag ellipsis">${team ? 'captain ' + m.homeName : m.homeTag}</div></div>
           <div class="mid">${scoreLine(m)}</div>
           <div class="side ${m.winnerId === m.awayId ? 'winner' : ''}">${avatar(m.awayName, m.awayAvatar, 'lg ' + (m.awayId === uid ? 'me' : ''))}
-            <div class="name ellipsis">${m.awayId === uid ? 'You' : m.awayName}</div><div class="tag ellipsis">${m.awayTag}</div></div>
+            <div class="name ellipsis">${team ? m.awayTeam : m.awayId === uid ? 'You' : m.awayName}</div><div class="tag ellipsis">${team ? 'captain ' + m.awayName : m.awayTag}</div></div>
         </div>
+        ${lineupsBlock(m, uid)}
         ${m.status !== 'void' ? html`<div class="steps" aria-label="Match progress">${STEPS.map((s, i) => html`<div class="step ${i < step ? 'done' : i === step ? (m.status === 'confirmed' ? 'done' : 'now') : ''}">${s}</div>`)}</div>` : ''}
       </div>
 
@@ -96,12 +105,13 @@ export default async function matchPage(view, { id }) {
 
   function actionArea(m, uid, opp) {
     switch (m.status) {
-      case 'ready': return html`${endRequestCard(m, uid, opp)}${uploadArea(m, opp)}${endLink(m)}`;
+      case 'ready': return html`${m._captain ? endRequestCard(m, uid, opp) : ''}${uploadArea(m, opp)}${m._captain ? endLink(m) : ''}`;
       case 'submitted':
-        if (m.submittedBy === uid) {
+        if (m.submittedBy === uid || (m.teamSize > 1 && m._submitSide === m._side)) {
           return html`<div class="notice warn">${ic('clock')}<div><b>Waiting for ${opp.name} to check the result</b>
             <div class="small">If they don't dispute, it becomes final in <span class="num" data-countdown="${m.disputeDeadline}">${timeLeft(m.disputeDeadline)}</span> and the money is paid automatically.</div></div></div>`;
         }
+        if (!m._captain) return html`<div class="notice warn">${ic('clock')}<div><b>Result uploaded</b><div class="small">Your captain can confirm or dispute it. It becomes final in <span class="num" data-countdown="${m.disputeDeadline}">${timeLeft(m.disputeDeadline)}</span>.</div></div></div>`;
         return html`<div class="card highlight">
           <div class="h2">Is this result correct?</div>
           <p class="muted small" style="margin-top:6px">${opp.name} uploaded the result above. If it's right, confirm it. If it's wrong, dispute it and an admin will check.</p>
@@ -200,10 +210,11 @@ export default async function matchPage(view, { id }) {
     return html`<div class="card">
       <div class="row between"><div class="h2">Upload the result</div>
         ${m.playDeadline ? html`<span class="badge warn">${ic('clock')}<span class="num" data-countdown="${m.playDeadline}">${timeLeft(m.playDeadline)}</span></span>` : ''}</div>
-      <p class="muted small" style="margin-top:6px">${football ? 'After the final whistle' : 'When the match ends'}, take a screenshot of the <b>${resultScreen(m.game)}</b> and upload it here. Either player can upload.</p>
+      <p class="muted small" style="margin-top:6px">${football ? 'After the final whistle' : 'When the match ends'}, take a screenshot of the <b>${resultScreen(m.game)}</b> and upload it here. ${m.teamSize > 1 ? 'Any player in either line-up can upload.' : 'Either player can upload.'}</p>
 
-      <div class="notice brand" style="margin-top:14px">${ic('users')}<div class="small">The screenshot must show both names:
-        <b>${myTag || 'your name'}</b> and <b>${opp.tag || opp.name}</b></div></div>
+      ${m.teamSize > 1 ? html`<div class="notice brand" style="margin-top:14px">${ic('users')}<div class="small">The scoreboard must show the players of <b>both teams</b> with their saved names. Any player in your line-up can upload it.</div></div>`
+      : html`<div class="notice brand" style="margin-top:14px">${ic('users')}<div class="small">The screenshot must show both names:
+        <b>${myTag || 'your name'}</b> and <b>${opp.tag || opp.name}</b></div></div>`}
 
       <div class="grid-2" style="margin-top:14px">
         <ul class="checklist"><li class="ok">${ic('checkCircle')}<span>${football ? 'Full-time / final result screen' : 'Final scoreboard after the match'}</span></li>

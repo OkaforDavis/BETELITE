@@ -6,14 +6,15 @@ type Game struct {
 	ID           string        `json:"id"`
 	Name         string        `json:"name"`
 	Short        string        `json:"short"`
-	NameHint     string        `json:"nameHint"`           // shown in the profile form
-	IDHint       string        `json:"idHint"`             // where to find the in-game ID number
-	Football     bool          `json:"football"`           // draws in knockouts go to penalties
-	ResultScreen string        `json:"resultScreen"`       // what to screenshot, in plain words
-	ModeHint     string        `json:"modeHint"`           // which game mode counts
-	Room         RoomSpec      `json:"room"`               // how the two players meet in the game
-	Settings     *SettingsSpec `json:"settings,omitempty"` // room settings players pick (CODM)
-	FFA          bool          `json:"ffa,omitempty"`      // can run Free-for-All cups (everyone in one room)
+	NameHint     string        `json:"nameHint"`            // shown in the profile form
+	IDHint       string        `json:"idHint"`              // where to find the in-game ID number
+	Football     bool          `json:"football"`            // draws in knockouts go to penalties
+	ResultScreen string        `json:"resultScreen"`        // what to screenshot, in plain words
+	ModeHint     string        `json:"modeHint"`            // which game mode counts
+	Room         RoomSpec      `json:"room"`                // how the two players meet in the game
+	Settings     *SettingsSpec `json:"settings,omitempty"`  // room settings players pick (CODM)
+	FFA          bool          `json:"ffa,omitempty"`       // can run Free-for-All cups (everyone in one room)
+	TeamSizes    []int         `json:"teamSizes,omitempty"` // team match sizes besides 1v1 (2 = 2v2, ...)
 	ocrHints     string
 }
 
@@ -70,6 +71,7 @@ Reject: Scenario / Events / Campaign / "TARGET:" objectives, any match vs CPU/AI
 		NameHint: "Your eFootball user name, exactly as it appears on the match result screen.",
 		IDHint:   "Optional. Your eFootball User ID, so your opponent can add you as a friend.",
 		Football: true, ResultScreen: "full-time result screen", ModeHint: "Friend Match vs a real player",
+		TeamSizes: []int{2},
 		Room: RoomSpec{
 			Mode: "host", Host: "home", CodeLabel: "Match Room No.",
 			HostSteps: []string{
@@ -116,6 +118,7 @@ Reject: Career / Season / Cup matches vs AI, pause menus, replays, and screens w
 		ModeHint:     "a 1v1 private room or Gunfight 1v1 vs a real player",
 		Settings:     codmSettings,
 		FFA:          true,
+		TeamSizes:    []int{2, 3, 5},
 		Room: RoomSpec{
 			Mode: "host", Host: "home", CodeLabel: "Room ID", Password: true,
 			HostSteps: []string{
@@ -142,6 +145,7 @@ Reject: Battle Royale results or placements, matches vs bots/AI or training, in-
 		IDHint:       "Optional. Your Free Fire UID, so your opponent can add you.",
 		ResultScreen: "final result screen (Booyah / Victory / Defeat)",
 		ModeHint:     "a 1v1 custom room (Lone Wolf) vs a real player",
+		TeamSizes:    []int{2, 4},
 		Room: RoomSpec{
 			Mode: "host", Host: "either", CodeLabel: "Room ID", Password: true,
 			HostSteps: []string{

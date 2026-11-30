@@ -49,27 +49,53 @@ type ChatView struct {
 
 type chatMatch struct {
 	home, away, status string
+	challenge          string
 	settledAt          *time.Time
 }
 
 func loadChatMatch(ctx context.Context, q querier, matchID string) (*chatMatch, error) {
 	var m chatMatch
-	err := q.QueryRow(ctx, "SELECT home_id, COALESCE(away_id,''), status, settled_at FROM matches WHERE id = $1", matchID).
-		Scan(&m.home, &m.away, &m.status, &m.settledAt)
+	err := q.QueryRow(ctx, "SELECT home_id, COALESCE(away_id,''), status, settled_at, COALESCE(challenge_id,'') FROM matches WHERE id = $1", matchID).
+		Scan(&m.home, &m.away, &m.status, &m.settledAt, &m.challenge)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, userErr(404, "Match not found")
 	}
 	return &m, err
 }
 
+// side: "home" or "away" for the captains and their line-up players.
+func (m *chatMatch) side(uid string) string {
+	switch {
+	case uid == "":
+		return ""
+	case uid == m.home:
+		return "home"
+	case uid == m.away:
+		return "away"
+	}
+	return InLineup(context.Background(), m.challenge, uid)
+}
+
+// opponent is the other side's captain.
 func (m *chatMatch) opponent(uid string) string {
-	if uid == m.home {
+	if m.side(uid) == "home" {
 		return m.away
 	}
 	return m.home
 }
 
-func (m *chatMatch) player(uid string) bool { return uid != "" && (uid == m.home || uid == m.away) }
+func (m *chatMatch) player(uid string) bool { return m.side(uid) != "" }
+
+// everyone in the match: both captains and any line-up players.
+func (m *chatMatch) everyone() []string {
+	out := []string{m.home, m.away}
+	for _, p := range allLineupIDs(context.Background(), m.challenge) {
+		if p != m.home && p != m.away {
+			out = append(out, p)
+		}
+	}
+	return out
+}
 
 // open: messages can be sent while the match is being played or checked, and
 // for a short while after it is final.
@@ -162,7 +188,7 @@ func SendChat(ctx context.Context, matchID, uid, body string) (*ChatMessage, err
 		return nil, err
 	}
 	opp := m.opponent(uid)
-	pushChat(matchID, msg, m.home, m.away)
+	pushChat(matchID, msg, m.everyone()...)
 	// Phone push only when the opponent doesn't have the app open (no spam).
 	if Hub == nil || !Hub.IsOnline(opp) {
 		if chatPushAllowed(matchID + ":" + opp) {
@@ -220,7 +246,7 @@ func PingOpponent(ctx context.Context, matchID, uid string) (*ChatMessage, error
 	}
 	opp := m.opponent(uid)
 	name := Username(ctx, uid)
-	pushChat(matchID, msg, m.home, m.away)
+	pushChat(matchID, msg, m.everyone()...)
 	Notify(opp, "match_ping", name+" is ready to play!",
 		name+" is waiting for you in your match. Open CrestArena and start now.",
 		"/match/"+matchID, map[string]any{"matchId": matchID, "from": uid})

@@ -70,9 +70,12 @@ func RateLimitOCR() fiber.Handler {
 }
 
 // RateLimitMatchCreation limits match and challenge creation to prevent spam
+// MatchCreationPerMinute caps challenges/accepts per player per minute (tests raise it).
+var MatchCreationPerMinute = 3
+
 func RateLimitMatchCreation() fiber.Handler {
 	return limiter.New(limiter.Config{
-		Max:        3, // 3 matches/challenges per minute
+		Max:        MatchCreationPerMinute,
 		Expiration: 1 * time.Minute,
 		KeyGenerator: func(c *fiber.Ctx) string {
 			uid := GetUID(c)
