@@ -167,6 +167,14 @@
   var CSS = '.ch-wrap{position:relative;display:inline-block;line-height:0;vertical-align:middle;cursor:pointer;-webkit-tap-highlight-color:transparent}' +
     '.ch-wrap>img{display:block;transition:transform .35s cubic-bezier(.3,1.6,.5,1)}.ch-wrap:active>img{transform:scale(.94)}' +
     '.ch-layer{position:absolute;inset:0;pointer-events:none;overflow:visible;z-index:2}' +
+    '.ch-wrap>img.ch-hidden{display:none}.ch-logo-img{display:block;height:30px;width:auto;max-width:none;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.45)}' +
+    '@media (max-width:440px){.appbar .ch-logo-img{height:27px}}' +
+    '.ch-hero{position:relative;display:block;border-radius:18px;overflow:hidden;margin:0 0 18px;aspect-ratio:8/3;background:#2a0b0e;box-shadow:0 12px 30px rgba(0,0,0,.45);cursor:pointer;-webkit-tap-highlight-color:transparent}' +
+    '.ch-hero>img{display:block;width:100%;height:100%;object-fit:cover;max-width:none}' +
+    '.ch-hero-bulb{position:absolute;width:3.2%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(255,240,200,.95) 0,rgba(255,200,120,.45) 30%,rgba(255,160,80,0) 70%);mix-blend-mode:screen;animation:ch-bulb-tw 1.6s ease-in-out infinite;pointer-events:none}' +
+    '@keyframes ch-bulb-tw{0%,100%{opacity:.15}50%{opacity:.95}}' +
+    '.ch-hero-tag{position:absolute;left:12px;bottom:10px;padding:5px 10px;border-radius:999px;background:rgba(0,0,0,.45);color:#fff;font:700 12px/1 ' + F + ';letter-spacing:.02em;backdrop-filter:blur(4px)}' +
+    '.ch-hero-x{all:unset;position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:rgba(0,0,0,.45);color:#fff;font:700 13px/1 ' + F + ';cursor:pointer}' +
     '.ch-doodle-wrap{position:absolute;inset:0;pointer-events:none;z-index:1;line-height:0}.ch-doodle-wrap>svg.ch-doodle{display:block;width:100%!important;height:100%!important;max-width:none;overflow:visible}' +
     '.appbar .ch-wrap{flex:none}.appbar .ch-doodled>img{height:26px;width:auto;max-width:none}' +
     '.ch-item{position:absolute;display:block;opacity:0;animation:ch-in .7s cubic-bezier(.2,.8,.2,1) forwards}' +
@@ -407,7 +415,20 @@
     easter: function (id) { return { defs: sheen(id, '#ffffff'), ink: letterFills(['#F8BBD0', '#B3E5FC', '#FFF59D', '#C5E1A5', '#D1C4E9']) + sweep(id), over: '' }; },
     blackfriday: function (id) { return DOODLES.newyear(id); }
   };
+  // Photo-real 3D renders (glass letters, snow, ornaments, lights): a compact
+  // version replaces the header logo, the full one is the Home page banner.
+  var DOODLE_ART = {
+    christmas: { logo: '/holiday/christmas-logo.webp', hero: '/holiday/christmas-doodle.webp', alt: 'CrestArena in snowy glass letters with Christmas ornaments and lights',
+      // where the fairy-light bulbs are in the banner (fractions), so they can twinkle
+      bulbs: [[0.2808,0.4264],[0.3105,0.4437],[0.341,0.4452],[0.371,0.4316],[0.3984,0.4174],[0.4273,0.4415],[0.4577,0.4462],[0.4879,0.4354],[0.516,0.4093],[0.544,0.4386],[0.5744,0.4465],[0.6047,0.4386],[0.6328,0.4093],[0.6609,0.4354],[0.691,0.4462],[0.7215,0.4415],[0.7503,0.4174],[0.7777,0.4316],[0.8077,0.4452],[0.8382,0.4437],[0.868,0.4264]] }
+  };
   function doodle(wrap, img, theme) {
+    var art = DOODLE_ART[theme.id];
+    if (art && art.logo && /wordmark\.png/.test(img.getAttribute('src') || '')) {
+      var pic = el('img', 'ch-logo-img'); pic.src = art.logo; pic.alt = img.getAttribute('alt') || brand.name; pic.decoding = 'async';
+      img.classList.add('ch-hidden'); wrap.insertBefore(pic, img.nextSibling); wrap.classList.add('ch-imgdoodle');
+      return;
+    }
     var make = DOODLES[theme.id]; if (!make || !/wordmark\.png/.test(img.getAttribute('src') || '')) return;
     var id = 'chd' + (++uid) + '_', d = make(id), src = img.currentSrc || img.src;
     var svg = '<svg class="ch-doodle" viewBox="0 0 ' + WM.w + ' ' + WM.h + '" preserveAspectRatio="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">' +
@@ -429,7 +450,7 @@
       var layer = el('span', 'ch-layer'); wrap.appendChild(layer);
       doodle(wrap, img, theme);
       var tight = (b.bar === 'chip' && attr('bar', 'chip') === 'chip');
-      var draw = function () { layer.innerHTML = ''; theme.deco.forEach(function (d) { if (tight && d.at === 'box' && d.x > 1) return; if (d.art === 'lights' && wrap.classList.contains('ch-doodled')) return; place(layer, d, img, b, img.offsetWidth, img.offsetHeight); }); };
+      var draw = function () { layer.innerHTML = ''; if (wrap.classList.contains('ch-imgdoodle')) return; theme.deco.forEach(function (d) { if (tight && d.at === 'box' && d.x > 1) return; if (d.art === 'lights' && wrap.classList.contains('ch-doodled')) return; place(layer, d, img, b, img.offsetWidth, img.offsetHeight); }); };
       draw();
       if (window.ResizeObserver) { var last = w; new ResizeObserver(function () { if (Math.abs(img.offsetWidth - last) > 2) { last = img.offsetWidth; draw(); } }).observe(img); }
       if (!opts.static) wrap.addEventListener('click', function (e) {
@@ -444,6 +465,22 @@
       return true;
     };
     if (!go()) { if (!img.complete) img.addEventListener('load', function () { go(); }, { once: true }); else setTimeout(go, 300); }
+  }
+  function ensureHero(theme) {
+    var art = DOODLE_ART[theme.id];
+    if (!art || !art.hero || BKEY !== 'crestarena' || location.pathname !== '/') return;
+    var page = document.querySelector('#view .page');
+    if (!page || page.querySelector('.ch-hero') || store.get('ch-hero-hide-' + theme.id + '-' + dayKey) === '1') return;
+    var h = el('div', 'ch-hero');
+    h.setAttribute('role', 'img'); h.setAttribute('aria-label', art.alt);
+    h.innerHTML = '<img src="' + art.hero + '" alt="" decoding="async">' +
+      (RM ? '' : art.bulbs.map(function (b, i) { return '<i class="ch-hero-bulb" style="left:' + (b[0] * 100) + '%;top:' + (b[1] * 100) + '%;animation-delay:' + ((i % 4) * 0.37).toFixed(2) + 's"></i>'; }).join('')) +
+      '<span class="ch-hero-tag">' + fill(theme.onday || theme.name) + '</span><button class="ch-hero-x" type="button" aria-label="Hide for today">✕</button>';
+    page.insertBefore(h, page.firstChild);
+    h.addEventListener('click', function (e) {
+      if (e.target.closest('.ch-hero-x')) { store.set('ch-hero-hide-' + theme.id + '-' + dayKey, '1'); h.remove(); return; }
+      celebrate(e.clientX, e.clientY, theme, true); play();
+    });
   }
   function celebrate(cx, cy, theme, big) {
     if (!fx || RM) return;
@@ -611,11 +648,12 @@
     if (mode === 'top') buildBar(current);
     var chipTry = function () { if (mode === 'chip' && (!chip || !chip.isConnected)) buildChip(current); };
     chipTry();
+    ensureHero(current);
     var pending = false, lastPath = location.pathname + location.hash;
     mo = new MutationObserver(function () {
       if (pending || !current) return; pending = true;
       requestAnimationFrame(function () {
-        pending = false; if (!current) return; scan(); chipTry();
+        pending = false; if (!current) return; scan(); chipTry(); ensureHero(current);
         var p = location.pathname + location.hash;
         if (p !== lastPath) { lastPath = p; clearHunt(); closeSheet(); if (R() < 0.7) setTimeout(function () { if (current) spawnHunt(current, 1); }, 1200); }
       });
