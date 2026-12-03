@@ -169,8 +169,8 @@
     '.ch-layer{position:absolute;inset:0;pointer-events:none;overflow:visible;z-index:2}' +
     '.ch-wrap>img.ch-hidden{display:none}.ch-logo-img{display:block;height:30px;width:auto;max-width:none;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.45)}' +
     '@media (max-width:440px){.appbar .ch-logo-img{height:27px}}' +
-    '.ch-hero{position:relative;display:block;border-radius:18px;overflow:hidden;margin:0 0 18px;aspect-ratio:8/3;background:#2a0b0e;box-shadow:0 12px 30px rgba(0,0,0,.45);cursor:pointer;-webkit-tap-highlight-color:transparent}' +
-    '.ch-hero>img{display:block;width:100%;height:100%;object-fit:cover;max-width:none}' +
+    '.ch-hero{position:relative;display:block;border-radius:16px;overflow:hidden;margin:18px 0 0;aspect-ratio:4/1;background:#2a0b0e;box-shadow:0 12px 30px rgba(0,0,0,.45);cursor:pointer;-webkit-tap-highlight-color:transparent}' +
+    '.ch-hero>img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 48%;max-width:none}' +
     '.ch-hero-bulb{position:absolute;width:3.2%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(255,240,200,.95) 0,rgba(255,200,120,.45) 30%,rgba(255,160,80,0) 70%);mix-blend-mode:screen;animation:ch-bulb-tw 1.6s ease-in-out infinite;pointer-events:none}' +
     '@keyframes ch-bulb-tw{0%,100%{opacity:.15}50%{opacity:.95}}' +
     '.ch-hero-tag{position:absolute;left:12px;bottom:10px;padding:5px 10px;border-radius:999px;background:rgba(0,0,0,.45);color:#fff;font:700 12px/1 ' + F + ';letter-spacing:.02em;backdrop-filter:blur(4px)}' +
@@ -474,9 +474,11 @@
     var h = el('div', 'ch-hero');
     h.setAttribute('role', 'img'); h.setAttribute('aria-label', art.alt);
     h.innerHTML = '<img src="' + art.hero + '" alt="" decoding="async">' +
-      (RM ? '' : art.bulbs.map(function (b, i) { return '<i class="ch-hero-bulb" style="left:' + (b[0] * 100) + '%;top:' + (b[1] * 100) + '%;animation-delay:' + ((i % 4) * 0.37).toFixed(2) + 's"></i>'; }).join('')) +
+      (RM ? '' : art.bulbs.map(function (b, i) { return '<i class="ch-hero-bulb" style="left:' + (b[0] * 100) + '%;top:' + (b[1] * 1.5 - 0.24) * 100 + '%;animation-delay:' + ((i % 4) * 0.37).toFixed(2) + 's"></i>'; }).join('')) +
       '<span class="ch-hero-tag">' + fill(theme.onday || theme.name) + '</span><button class="ch-hero-x" type="button" aria-label="Hide for today">✕</button>';
-    page.insertBefore(h, page.firstChild);
+    // After the tournaments, so offers and cups come first.
+    var after = page.querySelector('section[aria-labelledby="tourn"]');
+    if (after) after.insertAdjacentElement('afterend', h); else page.appendChild(h);
     h.addEventListener('click', function (e) {
       if (e.target.closest('.ch-hero-x')) { store.set('ch-hero-hide-' + theme.id + '-' + dayKey, '1'); h.remove(); return; }
       celebrate(e.clientX, e.clientY, theme, true); play();

@@ -7,7 +7,8 @@ import { route, startRouter, onRouteChange, navigate } from './router.js';
 import * as rt from './realtime.js';
 import { registerSW, syncPushSubscription, setBadge } from './pwa.js';
 import { cookieNotice, needsConsent, consentGate } from './consent.js';
-import { captureInvite, applyPendingInvite } from './invite.js';
+import { captureInvite, applyPendingInvite, pendingInvite } from './invite.js';
+import { renderLanding } from './landing.js';
 import { sk } from './skeletons.js';
 import { render as rerender } from './router.js';
 import { installPullToRefresh } from './pull.js';
@@ -218,7 +219,11 @@ async function onUser(user) {
     shellMounted = false;
     rt.disconnect();
     store.set({ user: null, profile: null, current: null, unread: 0 });
-    renderAuth(root);
+    // Visitors see the front page (what we offer, live cups); invite links and
+    // ?signin go straight to the account form.
+    if (pendingInvite() || /[?&]signin/.test(location.search)) renderAuth(root);
+    else renderLanding(root);
+    loadHolidays();
     cookieNotice(true);
     return;
   }
