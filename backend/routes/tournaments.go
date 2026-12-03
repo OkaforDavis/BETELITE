@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -101,6 +102,12 @@ func scanTournament(row pgx.Row) (*tournamentView, error) {
 	return &t, nil
 }
 
+var publicCups struct {
+	sync.Mutex
+	at   time.Time
+	body []byte
+}
+
 func SetupTournamentRoutes(api fiber.Router) {
 	// Public: cup cover pictures (for <img> tags and link previews). The URL
 	// carries ?v=<timestamp>, so it can be cached long.
@@ -116,6 +123,40 @@ func SetupTournamentRoutes(api fiber.Router) {
 		c.Set("Last-Modified", updated.UTC().Format(http.TimeFormat))
 		c.Set("Content-Type", "image/jpeg")
 		return c.Send(img)
+	})
+
+	// Public: open and running cups for the landing page (no sign-in). Only
+	// what a visitor needs; cached for a minute.
+	api.Get("/public/tournaments", dbRequired, func(c *fiber.Ctx) error {
+		publicCups.Lock()
+		defer publicCups.Unlock()
+		if time.Since(publicCups.at) > time.Minute || publicCups.body == nil {
+			rows, err := db.Pool.Query(c.Context(), tournamentSelect+`
+				WHERE t.status IN ('open','active') AND NOT t.members_only
+				ORDER BY (t.status = 'open') DESC, (t.prizes IS NOT NULL) DESC, t.created_at DESC LIMIT 12`, "")
+			if err != nil {
+				return fail(c, err)
+			}
+			list := []fiber.Map{}
+			for rows.Next() {
+				t, err := scanTournament(rows)
+				if err != nil {
+					rows.Close()
+					return fail(c, err)
+				}
+				list = append(list, fiber.Map{"id": t.ID, "name": t.Name, "game": t.Game, "gameName": t.GameName, "format": t.Format, "status": t.Status,
+					"playerCount": t.PlayerCount, "maxPlayers": t.MaxPlayers, "fixedPrizes": t.FixedPrizes, "currency": t.Currency, "coverUrl": t.CoverURL,
+					"hostName": t.HostName, "startsAt": t.StartsAt, "settingsSummary": t.SettingsSummary})
+			}
+			rows.Close()
+			var players int
+			db.Pool.QueryRow(c.Context(), "SELECT COUNT(*) FROM users WHERE deleted_at IS NULL").Scan(&players)
+			body, _ := json.Marshal(fiber.Map{"tournaments": list, "players": players})
+			publicCups.body, publicCups.at = body, time.Now()
+		}
+		c.Set("Cache-Control", "public, max-age=60")
+		c.Type("json")
+		return c.Send(publicCups.body)
 	})
 
 	tr := api.Group("/tournaments", middleware.AuthRequired(), dbRequired)
