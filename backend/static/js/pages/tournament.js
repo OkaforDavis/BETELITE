@@ -9,6 +9,7 @@ import { tipButton, bindTipButtons } from '../tips.js';
 import { sponsorCard, bindSponsor } from '../sponsors.js';
 import { refreshProfile, refreshCurrent } from '../app.js';
 import { settingsBox } from '../roomsettings.js';
+import { gameIcon, gameArt } from '../gamebrand.js';
 import { shrinkScreenshot } from './match.js';
 
 const when = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
@@ -49,7 +50,8 @@ export default async function tournamentPage(view, { id }) {
     view.innerHTML = String(html`<div class="page">
       <a href="/tournaments" class="row small muted" style="gap:4px;margin-bottom:12px">${ic('chevronLeft')}Tournaments</a>
       <div class="card pad-lg">
-        ${t.coverUrl ? html`<div class="cup-cover"><img src="${t.coverUrl}" alt="${t.name}"></div>` : ''}
+        ${t.coverUrl ? html`<div class="cup-cover"><img src="${t.coverUrl}" alt="${t.name}"></div>`
+          : gameArt(t.game) ? html`<div class="cup-cover game-cover"><img src="${gameArt(t.game)}" alt=""><img class="game-cover-ico" src="${gameIcon(t.game)}" alt=""></div>` : ''}
         <div class="row" style="gap:8px">
           ${formatBadge(t)}
           <span class="badge">${t.gameName}</span>
