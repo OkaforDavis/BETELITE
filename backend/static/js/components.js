@@ -1,4 +1,5 @@
 // Reusable UI blocks shared by several pages.
+import { gameIcon, gameArt } from './gamebrand.js';
 import { html, ic, money, avatar, statusBadge, scoreLine, timeLeft } from './ui.js';
 import { store, gameName } from './store.js';
 
@@ -96,7 +97,8 @@ export function tournamentCard(t) {
   const status = { open: ['Registering', 'brand'], active: ['In progress', 'live info'], finished: ['Finished', ''], cancelled: ['Cancelled', 'danger'] }[t.status] || [t.status, ''];
   return html`
   <a class="card tap" href="/tournaments/${t.id}" style="display:block;color:inherit">
-    ${t.coverUrl ? html`<div class="cup-cover"><img src="${t.coverUrl}" alt="" loading="lazy" decoding="async"></div>` : ''}
+    ${t.coverUrl ? html`<div class="cup-cover"><img src="${t.coverUrl}" alt="" loading="lazy" decoding="async"></div>`
+      : gameArt(t.game) ? html`<div class="cup-cover game-cover"><img src="${gameArt(t.game)}" alt="" loading="lazy" decoding="async"><img class="game-cover-ico" src="${gameIcon(t.game)}" alt=""></div>` : ''}
     <div class="row between">
       <span class="row" style="gap:6px">${formatBadge(t)}${t.hostId ? html`<span class="badge info">${ic('users')}Host cup</span>` : ''}${t.membersOnly ? html`<span class="badge tier-pro">${ic('sparkles')}Members</span>` : ''}${early ? html`<span class="badge tier-pro">${ic('sparkles')}Members first</span>` : ''}</span>
       <span class="badge ${status[1]}">${status[0]}</span>
@@ -116,7 +118,7 @@ export function gameChips(selected, { all = false } = {}) {
   const games = store.get().games;
   return html`<div class="chips" role="radiogroup" aria-label="Game">
     ${all ? html`<button class="chip ${!selected ? 'active' : ''}" data-game="" role="radio" aria-checked="${!selected}">All games</button>` : ''}
-    ${games.map((g) => html`<button class="chip ${selected === g.id ? 'active' : ''}" data-game="${g.id}" role="radio" aria-checked="${selected === g.id}">${ic('gamepad')}${g.short}</button>`)}
+    ${games.map((g) => html`<button class="chip ${selected === g.id ? 'active' : ''}" data-game="${g.id}" role="radio" aria-checked="${selected === g.id}">${gameIcon(g.id) ? html`<img class="game-ico" src="${gameIcon(g.id)}" alt="" width="20" height="20">` : ic('gamepad')}${g.short}</button>`)}
   </div>`;
 }
 

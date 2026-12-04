@@ -3,11 +3,8 @@
 import { API_BASE } from './api.js';
 import { html, ic } from './ui.js';
 import { renderAuth } from './auth.js';
+import { GAMES, ORDER, gameCard, gameArt, gameIcon, trailerSheet, PUBLISHER_NOTE } from './gamebrand.js';
 
-const GAMES = [
-  ['EA FC Mobile', 'Football'], ['eFootball', 'Football'], ['Dream League Soccer', 'Football'],
-  ['Call of Duty: Mobile', 'Shooter'], ['Free Fire', 'Battle royale'],
-];
 const FORMAT = { knockout: 'Knockout', swiss: 'Points', league: 'League', ffa: 'Free for All' };
 const naira = (m) => '₦' + Math.round(m / 100).toLocaleString('en-NG');
 const cedi = (m) => '₵' + Math.round(m / 100).toLocaleString('en-GH');
@@ -25,7 +22,8 @@ function cupCard(t) {
   const pct = Math.min(100, Math.round((t.playerCount / Math.max(t.maxPlayers, 1)) * 100));
   const left = t.maxPlayers - t.playerCount;
   return html`<button class="lp-cup" type="button" data-join>
-    <div class="lp-cup-top">${t.coverUrl ? html`<img src="${API_BASE}${t.coverUrl}" alt="" loading="lazy" decoding="async">` : html`<div class="lp-cup-fallback">${ic('trophy')}</div>`}
+    <div class="lp-cup-top">${t.coverUrl ? html`<img src="${API_BASE}${t.coverUrl}" alt="" loading="lazy" decoding="async">`
+      : gameArt(t.game) ? html`<img src="${gameArt(t.game)}" alt="" loading="lazy" decoding="async"><div class="lp-cup-tint"></div>` : html`<div class="lp-cup-fallback">${ic('trophy')}</div>`}
       <span class="lp-chip">${FORMAT[t.format] || 'Cup'}</span>${t.status === 'active' ? html`<span class="lp-chip live">Live</span>` : ''}</div>
     <div class="lp-cup-body">
       <div class="lp-cup-name">${t.name}</div>
@@ -43,6 +41,7 @@ export function renderLanding(root) {
       <button class="btn secondary sm" data-signin type="button">Sign in</button></header>
 
     <section class="lp-hero">
+      <div class="lp-hero-art" aria-hidden="true">${['codm', 'fc_mobile', 'free_fire'].map((g, i) => html`<div class="lp-stack s${i}" style="--gc:${GAMES[g].color}"><img src="${gameArt(g)}" alt="" decoding="async"><img class="lp-stack-ico" src="${gameIcon(g)}" alt=""></div>`)}</div>
       <div class="lp-eyebrow">${ic('sparkles')} Ghana &amp; Nigeria · 18+</div>
       <h1 class="lp-h1">Play the games you love.<br><span class="brand-text">Win real cash prizes.</span></h1>
       <p class="lp-sub">Free tournaments, 1v1s and team matches in FC Mobile, eFootball, DLS, Call of Duty: Mobile and Free Fire. Prizes in naira and cedis.</p>
@@ -56,7 +55,10 @@ export function renderLanding(root) {
       <div class="lp-cups" id="lp-cup-list">${[1, 2, 3].map(() => html`<div class="lp-cup sk"></div>`)}</div>
     </section>
 
-    <section class="lp-games" aria-label="Games">${GAMES.map(([g, k]) => html`<div class="lp-game">${ic('gamepad')}<div><b>${g}</b><span>${k}</span></div></div>`)}</section>
+    <section class="lp-section" aria-labelledby="lp-games-h">
+      <h2 class="lp-h2" id="lp-games-h">Pick your game</h2>
+      <div class="gcards">${ORDER.map(gameCard)}</div>
+    </section>
 
     <section class="lp-section">
       <h2 class="lp-h2">Everything you can play for</h2>
@@ -106,13 +108,14 @@ export function renderLanding(root) {
 
     <footer class="lp-foot">
       <nav><a href="/legal/terms.html">Terms</a><a href="/legal/privacy.html">Privacy</a><a href="/legal/responsible-gaming.html">Responsible gaming</a><a href="/legal/cookies.html">Cookies</a></nav>
-      <p>18+ only · Play responsibly · Not affiliated with the game publishers.</p>
+      <p>18+ only · Play responsibly</p><p class="lp-legal">${PUBLISHER_NOTE}</p>
       <p class="lp-wc">by <span class="w">W</span><span class="c">ebCrest</span></p>
     </footer>
   </div>`);
 
   root.querySelectorAll('[data-join]').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); toAuth('signup'); }));
   root.querySelectorAll('[data-signin]').forEach((b) => b.addEventListener('click', () => toAuth('signin')));
+  root.querySelectorAll('[data-trailer]').forEach((b) => b.addEventListener('click', () => trailerSheet(b.dataset.trailer)));
   root.querySelector('a[href="#lp-cups"]').addEventListener('click', (e) => { e.preventDefault(); root.querySelector('#lp-cups').scrollIntoView({ behavior: 'smooth' }); });
 
   function toAuth(mode) {

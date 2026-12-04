@@ -215,7 +215,7 @@
     '.ch-row{display:flex;gap:8px;flex-wrap:wrap}.ch-sheet .ch-cd span{background:rgba(0,0,0,.25)}' +
     '.ch-sheet .by{font-size:11px;opacity:.65;text-align:right}' +
     // hunt
-    '.ch-hunt-layer{position:absolute;left:0;top:0;width:100%;height:0;z-index:900;pointer-events:none}' +
+    '.ch-hunt-layer{position:absolute;left:0;top:0;width:100%;height:0;z-index:900;pointer-events:none;overflow:hidden}' +
     '.ch-find{position:absolute;width:34px;height:34px;pointer-events:auto;cursor:pointer;border:0;padding:0;background:none;-webkit-tap-highlight-color:transparent;animation:ch-peek 2.4s ease-in-out infinite}' +
     '.ch-find svg{width:100%;height:100%;filter:drop-shadow(0 3px 3px rgba(0,0,0,.35))}.ch-find:hover{transform:scale(1.2)}.ch-find:focus-visible{outline:2px dashed currentColor;outline-offset:4px}' +
     '.ch-find::after{content:"";position:absolute;inset:-10px}.ch-find.peek-l{left:-13px}.ch-find.peek-r{right:-13px}' +
@@ -586,6 +586,8 @@
     if (!huntLayer || !huntLayer.isConnected) { huntLayer = el('div', 'ch-hunt-layer'); document.body.appendChild(huntLayer); }
     if (huntLayer.children.length >= 2) return;
     var docH = Math.max(document.documentElement.scrollHeight, innerHeight);
+    // The layer clips items at the screen edge (so a peeking gift never widens the page on phones).
+    huntLayer.style.height = docH + 'px';
     for (var i = 0; i < n; i++) {
       var btn = el('button', 'ch-find', theme.huntIcon((R() * 4) | 0)); btn.type = 'button'; btn.setAttribute('aria-label', 'Hidden ' + single(theme) + '. Tap to collect');
       // edges only (left 1–5% or right 89–94%) so items never sit on buttons or amounts; never under the header or tab bar
