@@ -124,6 +124,9 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 			return utils.SendError(c, 400, "Choose a supported game")
 		}
 		size := "1v1"
+		if req.TeamSize > 1 && !services.FlagOn(ctx, "teams_enabled", true) {
+			return utils.SendError(c, 409, "Team matches are paused right now")
+		}
 		if req.TeamSize > 1 {
 			size = fmt.Sprintf("%dv%d", req.TeamSize, req.TeamSize)
 			if req.Kind != "bounty" {
@@ -138,7 +141,7 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 		}
 		kind := "stake"
 		if req.Kind == "bounty" && req.Amount > 0 {
-			if !config.Cfg.BountyEnabled {
+			if !services.FlagOn(ctx, "bounty_enabled", config.Cfg.BountyEnabled) {
 				return utils.SendError(c, 409, "Bounty matches are paused right now")
 			}
 			kind = "bounty"

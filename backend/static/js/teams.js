@@ -11,7 +11,7 @@ export async function myTeams(fresh = false) {
 }
 export const forgetTeams = () => { cache = null; };
 
-export const sizesFor = (game) => gameInfo(game)?.teamSizes || [];
+export const sizesFor = (game) => (store.get().teamsEnabled === false ? [] : gameInfo(game)?.teamSizes || []);
 export const sizeLabel = (n) => (n > 1 ? `${n}v${n}` : '1v1');
 
 // A saved team I captain for this game (with enough active players), or null.

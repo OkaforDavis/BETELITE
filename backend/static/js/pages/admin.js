@@ -8,8 +8,8 @@ import { gameInfo } from '../store.js';
 import { settingsPicker, bindSettingsPicker, hasSettings } from '../roomsettings.js';
 
 // Each tab needs one admin power ('' = any admin). "admins" is the owner only.
-const TABS = [['overview', 'Overview', ''], ['review', 'Review', 'disputes'], ['withdrawals', 'Withdrawals', 'withdrawals'], ['tournaments', 'Tournaments', 'cups'],
-  ['sponsors', 'Sponsors', 'cups'], ['support', 'Support', 'support'], ['money', 'Money', 'money'], ['users', 'Users', 'users'], ['ocr', 'OCR test', 'disputes'], ['admins', 'Admins', 'admins']];
+const TABS = [['overview', 'Overview', ''], ['online', 'Online', 'users'], ['review', 'Review', 'disputes'], ['withdrawals', 'Withdrawals', 'withdrawals'], ['tournaments', 'Tournaments', 'cups'],
+  ['sponsors', 'Sponsors', 'cups'], ['support', 'Support', 'support'], ['money', 'Money', 'money'], ['users', 'Users', 'users'], ['ocr', 'OCR test', 'disputes'], ['switches', 'Switches', 'admins'], ['admins', 'Admins', 'admins']];
 
 export default async function admin(view, { query }) {
   if (!store.get().profile?.isAdmin) {
@@ -29,7 +29,7 @@ export default async function admin(view, { query }) {
   async function draw() {
     view.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     body.innerHTML = String(sk.adminRows());
-    try { await ({ overview, review, withdrawals, tournaments, sponsors: adminSponsors, support, money: moneyTab, users, ocr, admins: adminsTab })[tab](body, draw); }
+    try { await ({ overview, review, withdrawals, tournaments, sponsors: adminSponsors, support, money: moneyTab, users, ocr, admins: adminsTab, online: onlineTab, switches: switchesTab })[tab](body, draw); }
     catch (e) { body.innerHTML = String(empty('alert', 'Could not load', e.message)); }
   }
   await draw();
@@ -209,7 +209,9 @@ async function tournaments(body, redraw) {
   body.innerHTML = String(html`<button class="btn primary block" id="new">${ic('plus')} Create tournament</button>
     <div class="list" style="margin-top:16px">${list.length ? list.map((t) => html`<div class="list-row">
       <div class="grow"><div class="h3">${t.name}</div><div class="small muted">${t.hostId ? `hosted by ${t.hostName} (pool ${money(t.hostPool, t.currency)}, fee ${money(t.hostFee, t.currency)}) · ` : ''}${t.format} · ${t.gameName} · ${t.playerCount}/${t.maxPlayers} · ${t.entryFee ? money(t.entryFee, t.currency) : t.fixedPrizes ? '1st ' + money(t.fixedPrizes.GHS?.[0] ?? t.fixedPrizes.NGN?.[0] ?? 0, t.fixedPrizes.GHS ? 'GHS' : 'NGN') : 'free'} · ${t.status}</div></div>
-      ${t.status === 'open' ? html`<button class="btn danger sm" data-cancel="${t.id}">Cancel</button>` : html`<a class="btn secondary sm" href="/tournaments/${t.id}">View</a>`}</div>`) : html`<div class="list-row muted">No tournaments yet</div>`}</div>`);
+      <div class="row" style="gap:6px;flex:none">${['open', 'active'].includes(t.status) ? html`<button class="btn secondary sm" data-manage="${t.id}">Manage</button>` : ''}
+      ${t.status === 'open' ? html`<button class="btn danger sm" data-cancel="${t.id}">Cancel</button>` : html`<a class="btn secondary sm" href="/tournaments/${t.id}">View</a>`}</div></div>`) : html`<div class="list-row muted">No tournaments yet</div>`}</div>`);
+  body.querySelectorAll('[data-manage]').forEach((b) => (b.onclick = () => manageCup(list.find((t) => t.id === b.dataset.manage), redraw)));
 
   body.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = async () => {
     if (await confirmSheet({ title: 'Cancel tournament?', message: 'Everyone who joined gets their entry back.', confirm: 'Cancel tournament', danger: true }))
@@ -330,7 +332,7 @@ async function users(body) {
     const { users: list } = await get('/admin/users?q=' + encodeURIComponent(new FormData(e.target).get('q')));
     res.innerHTML = String(list.length ? html`<div class="list">${list.map((u) => html`<div class="list-row">
       ${avatar(u.username, u.avatarUrl, "sm")}
-      <div class="grow"><div class="h3">${u.username}${u.isAdmin ? ' (admin)' : ''}</div><div class="small muted ellipsis">${u.email}</div><div class="tiny faint">${u.id}</div></div>
+      <a class="grow" href="/admin/users/${u.id}" style="color:inherit;min-width:0"><div class="h3">${u.username}${u.isAdmin ? ' (admin)' : ''} ${ic('chevronRight')}</div><div class="small muted ellipsis">${u.email}</div><div class="tiny faint">${u.id}</div></a>
       <div style="text-align:right"><b class="num">${money(u.balance, u.currency)}</b><br>${can('money') ? html`<button class="link-btn small" data-adj="${u.id}" data-cur="${u.currency}">Adjust</button>` : ''}${u.avatarUrl ? html`<br><button class="link-btn small danger-text" data-unphoto="${u.id}">Remove photo</button>` : ""}</div></div>`)}</div>`
       : html`<div class="card flat">${empty('search', 'No users found', 'Try another search.')}</div>`);
     res.querySelectorAll("[data-unphoto]").forEach((b) => (b.onclick = async () => {
@@ -517,4 +519,97 @@ async function adminsTab(body, redraw) {
     if (await confirmSheet({ title: `Remove ${a.username || a.email}?`, message: 'They lose all admin access straight away.', confirm: 'Remove admin', danger: true }))
       busy(b, async () => { await del('/admin/admins/' + a.userId); toast('Admin removed'); redraw(); });
   }));
+}
+
+// ── Online now ─────────────────────────────────────────────────────
+let onlineTimer = null;
+async function onlineTab(body) {
+  clearInterval(onlineTimer);
+  const draw = async () => {
+    if (!body.isConnected) { clearInterval(onlineTimer); return; }
+    const { online, count } = await get('/admin/online');
+    body.innerHTML = String(html`<div class="row between" style="margin-bottom:12px"><div class="h2"><i class="live-dot on"></i> ${count} online now</div><span class="tiny faint">Updates every 10 s</span></div>
+      <div class="list">${online.length ? online.map((o) => html`<a class="list-row" href="/admin/users/${o.userId}" style="color:inherit">
+        <div class="grow" style="min-width:0"><div class="h3 ellipsis">${o.username || 'Player'} <span class="tiny faint">${o.country || ''}</span></div>
+          <div class="small muted ellipsis">${o.path || '—'} · ${o.device || 'app'}${o.devices > 1 ? ` · ${o.devices} devices` : ''}</div></div>
+        <span class="tiny faint">${o.since && !o.since.startsWith('0001') ? timeAgo(o.since) : ''}</span>${ic('chevronRight', 'chev')}</a>`) : html`<div class="list-row muted small">Nobody is online right now</div>`}</div>`);
+  };
+  await draw();
+  onlineTimer = setInterval(() => { if (document.visibilityState === 'visible') draw().catch(() => {}); }, 10000);
+}
+
+// ── Owner switches + broadcast ─────────────────────────────────────
+const SWITCHES = [
+  ['bounty_enabled', 'Bounty matches', 'Players can post bounties (prize + hosting fee).'],
+  ['host_cups_enabled', 'Player-hosted cups', 'Players can host cups with their own prize pool.'],
+  ['teams_enabled', 'Team matches', '2v2 to 5v5 challenges.'],
+  ['holidays_enabled', 'Holiday effects', 'Holiday logo, snow and hidden gifts on holiday dates.'],
+  ['clips_enabled', 'Clips', 'Players can upload gameplay clips for prizes.'],
+];
+async function switchesTab(body, redraw) {
+  const { settings: s } = await get('/admin/settings');
+  body.innerHTML = String(html`<div class="list">${SWITCHES.map(([k, t, d]) => html`<div class="list-row"><div class="grow"><div class="h3">${t}</div><div class="small muted">${d}</div></div>
+      <label class="switch"><input type="checkbox" data-sw="${k}" ${s[k] ? 'checked' : ''} aria-label="${t}"><span></span></label></div>`)}</div>
+    <form id="notice" class="card" style="margin-top:16px"><div class="h3">Notice banner</div><p class="small muted" style="margin:4px 0 10px">Shown at the top of the app for everyone. Leave empty to hide.</p>
+      <input class="input" name="notice" maxlength="160" value="${s.notice || ''}" placeholder="e.g. Maintenance tonight 11pm–11:30pm"><button class="btn secondary block" style="margin-top:10px">Save notice</button></form>
+    <form id="bc" class="card" style="margin-top:16px"><div class="h3">Message everyone</div><p class="small muted" style="margin:4px 0 10px">A notification (and phone push) to every player. Use sparingly.</p>
+      <label class="field" style="margin-top:0"><span class="label">Who</span><select class="select" name="country"><option value="">Everyone</option><option value="NG">Nigeria</option><option value="GH">Ghana</option></select></label>
+      <label class="field"><span class="label">Title</span><input class="input" name="title" maxlength="80" required></label>
+      <label class="field"><span class="label">Message</span><textarea class="textarea" name="body" maxlength="400" required></textarea></label>
+      <label class="field"><span class="label">Opens <span class="faint">(optional)</span></span><input class="input" name="url" placeholder="/tournaments"></label>
+      <button class="btn primary block" style="margin-top:12px">${ic('send')} Send to players</button></form>`);
+  body.querySelectorAll('[data-sw]').forEach((i) => (i.onchange = async () => {
+    try { await post('/admin/settings', { [i.dataset.sw]: i.checked }); toast('Saved'); } catch (e) { i.checked = !i.checked; toast(e.message, 'err'); }
+  }));
+  body.querySelector('#notice').onsubmit = (e) => { e.preventDefault(); busy(e.target.querySelector('button'), async () => { await post('/admin/settings', { notice: new FormData(e.target).get('notice') }); toast('Notice saved'); }); };
+  body.querySelector('#bc').onsubmit = async (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target);
+    if (!(await confirmSheet({ title: 'Send to players?', message: `"${d.get('title')}" goes to ${d.get('country') ? (d.get('country') === 'NG' ? 'everyone in Nigeria' : 'everyone in Ghana') : 'every player'}.`, confirm: 'Send' }))) return;
+    busy(e.target.querySelector('button.primary'), async () => {
+      const { sent } = await post('/admin/broadcast', { country: d.get('country'), title: d.get('title'), body: d.get('body'), url: d.get('url') });
+      toast(`Sending to ${sent} players`); e.target.reset();
+    });
+  };
+}
+
+// ── Cup controls ───────────────────────────────────────────────────
+async function manageCup(t, redraw) {
+  const { standings } = await get('/tournaments/' + t.id);
+  const players = standings || [];
+  const own = !t.hostId && t.fixedPrizes;
+  sheet(String(html`${sheetHead(t.name, `${t.status === 'open' ? 'Registering' : 'In progress'} · ${t.playerCount}/${t.maxPlayers} players`)}
+    ${t.status === 'open' && t.format !== 'ffa' ? html`<button class="btn primary block" id="mc-start">${ic('zap')} Start now with ${t.playerCount} players</button>
+      <p class="hint">The cup size becomes ${t.playerCount}. Players are drawn now.</p>` : ''}
+    ${own ? html`<form id="mc-prizes" class="card flat" style="margin-top:12px"><div class="h3">Prizes</div>
+      <div class="grid-2" style="margin-top:8px"><label class="field" style="margin-top:0"><span class="label">₵ (1st, 2nd, …)</span><input class="input" name="ghs" value="${(t.fixedPrizes.GHS || []).map((x) => x / 100).join(', ')}"></label>
+      <label class="field" style="margin-top:0"><span class="label">₦ (1st, 2nd, …)</span><input class="input" name="ngn" value="${(t.fixedPrizes.NGN || []).map((x) => x / 100).join(', ')}"></label></div>
+      <button class="btn secondary block" style="margin-top:10px">Save prizes</button></form>` : ''}
+    <div class="h3" style="margin-top:16px">Players</div>
+    <div class="list" style="margin-top:8px">${players.length ? players.map((p) => html`<div class="list-row"><a class="grow" href="/admin/users/${p.userId}" style="color:inherit">${p.username}<div class="tiny faint">${p.gamertag}</div></a>
+      <button class="btn danger sm" data-rm="${p.userId}" data-name="${p.username}">${t.status === 'open' ? 'Remove' : 'Disqualify'}</button></div>`) : html`<div class="list-row muted small">No players yet</div>`}</div>`), {
+    label: 'Manage cup',
+    onMount(root, close) {
+      root.querySelector('#mc-start')?.addEventListener('click', async (e) => {
+        if (await confirmSheet({ title: 'Start the cup now?', message: `It starts with the ${t.playerCount} players who joined. Nobody else can join.`, confirm: 'Start now' }))
+          busy(e.target, async () => { await post(`/admin/tournaments/${t.id}/start`); close(); toast('Cup started'); redraw(); });
+      });
+      const pf = root.querySelector('#mc-prizes');
+      if (pf) pf.onsubmit = (e) => {
+        e.preventDefault();
+        const list = (v) => v.split(',').map((x) => Math.round(parseFloat(x) * 100)).filter((x) => x > 0);
+        busy(pf.querySelector('button'), async () => { await post(`/admin/tournaments/${t.id}/prizes`, { GHS: list(pf.ghs.value), NGN: list(pf.ngn.value) }); toast('Prizes saved'); redraw(); });
+      };
+      root.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => {
+        sheet(String(html`${sheetHead(`${t.status === 'open' ? 'Remove' : 'Disqualify'} ${b.dataset.name}?`, t.status === 'open' ? 'They leave the cup (any entry fee is refunded)' : 'Their unfinished matches go to their opponents')}
+          <form id="rm"><label class="field"><span class="label">Reason <span class="faint">(the player sees it)</span></span><input class="input" name="reason" maxlength="200" required></label>
+          <div class="sheet-actions"><button class="btn danger block">Confirm</button></div></form>`), {
+          label: 'Remove player',
+          onMount(r2, close2) {
+            r2.querySelector('#rm').onsubmit = (e) => { e.preventDefault(); busy(e.target.querySelector('button'), async () => { await post(`/admin/tournaments/${t.id}/remove`, { userId: b.dataset.rm, reason: new FormData(e.target).get('reason') }); close2(); close(); toast('Done'); redraw(); }); };
+          },
+        });
+      }));
+    },
+  });
 }

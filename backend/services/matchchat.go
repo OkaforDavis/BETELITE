@@ -165,6 +165,9 @@ func SendChat(ctx context.Context, matchID, uid, body string) (*ChatMessage, err
 	if linkRe.MatchString(body) {
 		return nil, userErr(400, "Links can't be sent in chat. Put invite links in the \"Start the match\" card.")
 	}
+	if r := GetRestriction(ctx, uid); r.Muted() {
+		return nil, userErr(403, "You're muted and can't send messages right now")
+	}
 	m, err := loadChatMatch(ctx, db.Pool, matchID)
 	if err != nil {
 		return nil, err

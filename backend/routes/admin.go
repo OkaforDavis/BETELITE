@@ -22,6 +22,7 @@ func SetupAdminRoutes(api fiber.Router) {
 	admin := api.Group("/admin", middleware.AuthRequired(), middleware.AdminRequired(), dbRequired)
 	setupAdminSupport(admin)
 	setupAdminMoney(admin)
+	setupAdminTools(admin)
 
 	// ── Admins (owner only) ─────────────────────────────────────────
 	owner := middleware.RequirePerm(services.PermAdmins)

@@ -21,6 +21,10 @@ type Client struct {
 	UID      string
 	Send     chan []byte
 	LastChat time.Time
+	// Presence (for the admin "who's online" list).
+	Path   string
+	Device string
+	Since  time.Time
 }
 
 func (c *Client) ReadPump() {

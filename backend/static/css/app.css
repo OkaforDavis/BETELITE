@@ -799,3 +799,14 @@ html { overflow-x: hidden; }
 }
 @media (min-width: 1100px) { .lp-cups { grid-template-columns: repeat(4, 1fr); } }
 .lp-eyebrow { justify-self: start; width: max-content; }
+
+/* ── Admin tools + app banners ───────────────────────────────── */
+.admin-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (min-width: 640px) { .admin-actions { grid-template-columns: repeat(3, 1fr); } }
+.app-banners { display: grid; gap: 1px; }
+.app-banner { display: flex; gap: 8px; align-items: flex-start; padding: 9px 16px; font-size: 13px; background: var(--info-soft); color: var(--text); border-bottom: 1px solid var(--line); }
+.app-banner svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--info); }
+.app-banner.warn { background: var(--warn-soft); } .app-banner.warn svg { color: var(--warn); }
+.app-banner.danger { background: var(--danger-soft); } .app-banner.danger svg { color: var(--danger); }
+.app-banner a { color: var(--brand); font-weight: 700; }
+.h2 .live-dot { display: inline-block; vertical-align: middle; margin-right: 4px; }
