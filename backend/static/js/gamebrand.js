@@ -13,8 +13,36 @@ export const GAMES = {
   codm: { name: 'Call of Duty: Mobile', short: 'CODM', genre: 'Shooter', publisher: 'Activision', color: '#f2a900',
     modes: ['1v1', '2v2 · 3v3 · 5v5', 'Free for All', 'Cups'], video: { id: 'h4sFj-KfvVc' } },
   free_fire: { name: 'Free Fire', short: 'Free Fire', genre: 'Battle royale', publisher: 'Garena', color: '#ff6a1a',
-    modes: ['1v1', '2v2 · 4v4', 'Cups'], video: { list: 'UU1ZPgKGxaT5P7QKN_bk9xkw' } },
+    modes: ['1v1', '2v2 · 4v4', 'Battle Royale rooms', 'Cups'], video: { list: 'UU1ZPgKGxaT5P7QKN_bk9xkw' } },
 };
+
+// Cup formats in each game's own words: [id, label, hint]. Must match the
+// formats the server allows for the game (services/games.go).
+const FOOTBALL_FORMATS = [
+  ['knockout', 'Knockout cup', "Lose once and you're out. Draws go to extra time and penalties. The semi-final losers play for 3rd place."],
+  ['league', 'League', 'Everyone plays everyone once, like a real league: 3 points for a win, 1 for a draw. Best for small groups.'],
+  ['swiss', 'Points table', 'Everyone plays every round against players on similar points. Top of the table wins.'],
+];
+const CUP_FORMATS = {
+  fc_mobile: FOOTBALL_FORMATS,
+  efootball: FOOTBALL_FORMATS,
+  dls: FOOTBALL_FORMATS,
+  codm: [
+    ['knockout', 'Bracket', "Head-to-head in the mode you pick below (Gunfight, Search & Destroy, Hardpoint…). Lose once and you're out. The semi-final losers play for 3rd."],
+    ['swiss', 'Swiss rounds', 'Like pro CODM events: everyone plays every round against players with the same record. Most wins takes the cup.'],
+    ['ffa', 'Free-for-All lobby', 'Everyone in one private room (up to 8). You post the Room ID at start time and enter each player\'s kills from the final scoreboard. Most kills wins.'],
+  ],
+  free_fire: [
+    ['knockout', 'Bracket', "Head-to-head in Lone Wolf or Clash Squad. Lose once and you're out. The semi-final losers play for 3rd."],
+    ['swiss', 'Swiss rounds', 'Everyone plays every round against players with the same record. Most wins takes the cup.'],
+    ['ffa', 'Battle Royale', 'Everyone drops into one custom room (up to 20). You post the Room ID at start time, then enter each player\'s points (kills + Booyah bonus). Most points wins.'],
+  ],
+};
+const DEFAULT_LABELS = { knockout: 'Knockout', league: 'League', swiss: 'Points', ffa: 'Free for All' };
+export const cupFormats = (game) => CUP_FORMATS[game] || FOOTBALL_FORMATS;
+export const formatLabel = (game, format) => (CUP_FORMATS[game] || []).find((f) => f[0] === format)?.[1] || DEFAULT_LABELS[format] || 'Cup';
+// Player counts a Free-for-All room of this game can take.
+export const ffaSizes = (game) => (game === 'free_fire' ? [4, 6, 8, 10, 12, 16, 20] : [2, 3, 4, 5, 6, 7, 8]);
 export const ORDER = ['fc_mobile', 'efootball', 'dls', 'codm', 'free_fire'];
 export const gameIcon = (id) => (GAMES[id] ? `/games/${id}-icon.webp` : '');
 export const gameArt = (id) => (GAMES[id] ? `/games/${id}.webp` : '');

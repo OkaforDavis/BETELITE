@@ -343,6 +343,9 @@ func SetupAdminRoutes(api fiber.Router) {
 		default:
 			req.Format = "knockout"
 		}
+		if g := services.GameByID(req.Game); !g.HasFormat(req.Format) {
+			return utils.SendError(c, 400, g.Short+" tournaments can't use that format")
+		}
 		if req.Format == "ffa" {
 			s, err := services.CheckFFA(req.Game, req.MaxPlayers, req.Settings, req.StartsAt)
 			if err != nil {

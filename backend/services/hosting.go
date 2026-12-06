@@ -113,10 +113,10 @@ type HostCupRequest struct {
 func CheckFFA(game string, players int, settings *MatchSettings, startsAt *time.Time) (*MatchSettings, error) {
 	g := GameByID(game)
 	if g == nil || !g.FFA {
-		return nil, userErr(400, "Free-for-All cups are for Call of Duty: Mobile")
+		return nil, userErr(400, "Free-for-All cups aren't available for this game")
 	}
-	if players < 2 || players > FFAMaxPlayers {
-		return nil, userErr(400, "A Free-for-All room takes 2 to %d players", FFAMaxPlayers)
+	if players < 2 || players > g.FFALimit() {
+		return nil, userErr(400, "A %s Free-for-All room takes 2 to %d players", g.Short, g.FFALimit())
 	}
 	if startsAt != nil && (startsAt.Before(time.Now().Add(-time.Minute)) || startsAt.After(time.Now().Add(30*24*time.Hour))) {
 		return nil, userErr(400, "Pick a start time in the next 30 days")
@@ -145,8 +145,12 @@ func HostCup(ctx context.Context, uid string, req HostCupRequest) (string, error
 	if n := len([]rune(req.Name)); n < 3 || n > 40 {
 		return "", userErr(400, "Give your cup a name (3 to 40 characters)")
 	}
-	if GameByID(req.Game) == nil {
+	g := GameByID(req.Game)
+	if g == nil {
 		return "", userErr(400, "Choose a supported game")
+	}
+	if !g.HasFormat(req.Format) {
+		return "", userErr(400, "%s cups can't use that format. Pick one of the formats shown.", g.Short)
 	}
 	places := 3 // knockout: final + 3rd-place match
 	switch req.Format {
