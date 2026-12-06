@@ -575,6 +575,14 @@ var migrations = []string{
 		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 		PRIMARY KEY (blocker, blocked)
 	);`,
+
+	// 28: admin watch list (alert when a starred player comes online).
+	`CREATE TABLE IF NOT EXISTS admin_watch (
+		admin_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		PRIMARY KEY (admin_id, user_id)
+	);`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.

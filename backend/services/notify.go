@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"unicode/utf8"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 
@@ -45,7 +46,29 @@ func Notify(uid, kind, title, message, url string, meta map[string]any) {
 		})
 	}
 
-	go sendPush(uid, map[string]any{"title": title, "body": message, "url": url, "tag": kind, "id": id})
+	payload := map[string]any{"title": title, "body": message, "url": url, "tag": kind, "id": id}
+	if kind == "admin_review" || kind == "watch_online" {
+		// Admin alerts: strongest buzz, stay on screen, and never replace each other.
+		payload["level"] = "admin"
+		payload["tag"] = kind + "_" + id
+	}
+	go sendPush(uid, payload)
+}
+
+// ChatPush buzzes each player's phone for a chat message. The app groups them:
+// one notification per chat ("3 new messages") that buzzes again every time.
+func ChatPush(to []string, from, title, body, url, tag string) {
+	preview := body
+	if utf8.RuneCountInString(preview) > 120 {
+		preview = string([]rune(preview)[:120]) + "…"
+	}
+	for _, uid := range to {
+		if uid == "" || !chatPushAllowed(tag+":"+uid) {
+			continue
+		}
+		go sendPush(uid, map[string]any{"title": title, "body": from + ": " + preview, "line": from + ": " + preview,
+			"url": url, "tag": tag, "kind": "chat"})
+	}
 }
 
 func sendPush(uid string, payload map[string]any) {

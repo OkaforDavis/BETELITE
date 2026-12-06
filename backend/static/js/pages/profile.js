@@ -7,6 +7,7 @@ import { tierBadge, TIER_NAMES } from '../components.js';
 import { soundOn, setSound, matchSound } from '../alert.js';
 
 const holidaysOn = () => { try { return localStorage.getItem('crestarena.holidays') !== 'off'; } catch { return true; } };
+import { phoneGuide } from '../phoneguide.js';
 import { APP_VERSION, canInstallAgain, promptInstall, pushState, enablePush, disablePush, isIOS, onInstallable } from '../pwa.js';
 import { signOut, sendVerification, reloadVerification, hasPassword, changePassword, sendPasswordReset } from '../auth.js';
 import { refreshProfile } from '../app.js';
@@ -70,6 +71,8 @@ export default async function profilePage(view, { query }) {
               ps === 'unsupported' ? 'Not supported on this browser' : 'Challenges, results, payouts and new tournaments'}</div></div>
             <label class="switch"><input type="checkbox" id="push" ${pushOn ? 'checked' : ''} ${ps === 'unsupported' || ps === 'denied' ? 'disabled' : ''} aria-label="Match alerts"><span></span></label>
           </div>
+          <button class="list-row" id="phone-guide" type="button" style="width:100%;text-align:left;color:inherit"><div class="icon-tile">${ic('phone')}</div>
+            <div class="grow"><div class="h3">Make notifications reliable</div><div class="small muted">Stop your phone from blocking alerts, and send a test</div></div>${ic('chevronRight', 'chev')}</button>
           <div class="list-row"><div class="icon-tile">${ic('bellRing')}</div>
             <div class="grow"><div class="h3">Match sound</div><div class="small muted">"Gling-zzz" when an opponent is ready, while the app is open. <button class="link" id="test-sound" type="button">Play it</button></div></div>
             <label class="switch"><input type="checkbox" id="sound" ${soundOn() ? 'checked' : ''} aria-label="Match sound"><span></span></label>
@@ -165,6 +168,7 @@ export default async function profilePage(view, { query }) {
       toast(store.get().profile.isAdmin ? 'Email verified. Admin dashboard unlocked.' : 'Email verified.');
       draw();
     }));
+    view.querySelector('#phone-guide').onclick = () => phoneGuide();
     view.querySelector('#edit').onclick = () => editProfile(draw);
     view.querySelector('#photo').onclick = () => photoSheet(draw);
     view.querySelector('#push').onchange = async (e) => {
@@ -173,6 +177,7 @@ export default async function profilePage(view, { query }) {
         const ok = await enablePush();
         if (ok) await api('POST', '/user/settings/update', { pushEnabled: true }).catch(() => {});
         e.target.checked = ok;
+        if (ok && !isIOS) phoneGuide();
       } else {
         await disablePush();
         await api('POST', '/user/settings/update', { pushEnabled: false }).catch(() => {});

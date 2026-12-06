@@ -25,7 +25,7 @@ const (
 	PingCooldown      = 60 * time.Second // between two alerts from the same player
 	PingMaxPerMatch   = 10
 	chatAfterFinal    = time.Hour       // "GG" time after the match is settled
-	chatPushThrottle  = 2 * time.Minute // phone pushes for chat, per match
+	chatPushThrottle  = 2 * time.Second // flood guard only: every chat message buzzes the phone
 	chatHistoryLength = 200
 )
 
@@ -192,19 +192,8 @@ func SendChat(ctx context.Context, matchID, uid, body string) (*ChatMessage, err
 	}
 	opp := m.opponent(uid)
 	pushChat(matchID, msg, m.everyone()...)
-	// Phone push only when the opponent doesn't have the app open (no spam).
-	if Hub == nil || !Hub.IsOnline(opp) {
-		if chatPushAllowed(matchID + ":" + opp) {
-			preview := body
-			if utf8.RuneCountInString(preview) > 80 {
-				preview = string([]rune(preview)[:80]) + "…"
-			}
-			go sendPush(opp, map[string]any{
-				"title": Username(context.Background(), uid) + " (match chat)", "body": preview,
-				"url": "/match/" + matchID + "?chat=1", "tag": "match_chat_" + matchID, "kind": "match_chat",
-			})
-		}
-	}
+	// Every message buzzes the opponent's phone (grouped per match).
+	ChatPush([]string{opp}, Username(context.Background(), uid), "Match chat", body, "/match/"+matchID+"?chat=1", "chat_match_"+matchID)
 	return msg, nil
 }
 

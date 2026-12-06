@@ -24,6 +24,9 @@ var DisplayName func(uid string) string
 // startup (stream chat is a membership perk). Nil allows everyone.
 var CanChat func(uid, room string) bool
 
+// OnOnline runs when a player opens the app on their first device; set at startup.
+var OnOnline func(uid string)
+
 func HandleMessage(hub *Hub, client *Client, msg WSMessage) {
 	switch msg.Event {
 	case "identify":
@@ -41,7 +44,11 @@ func HandleMessage(hub *Hub, client *Client, msg WSMessage) {
 			return
 		}
 		client.UID = uid
+		wasOnline := hub.IsOnline(uid)
 		hub.JoinRoom(client, "user:"+uid)
+		if !wasOnline && OnOnline != nil {
+			go OnOnline(uid)
+		}
 		hub.JoinRoom(client, "global")
 		client.sendEvent("identified", map[string]string{"uid": uid})
 

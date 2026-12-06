@@ -10,7 +10,7 @@ export default async function adminUser(view, { id }) {
   if (!store.get().profile?.isAdmin) { view.innerHTML = String(html`<div class="page">${empty('lock', 'Admins only', '')}</div>`); return; }
   async function load() {
     let p;
-    try { ({ player: p } = await get('/admin/users/' + encodeURIComponent(id))); } catch (e) {
+    try { const res = await get('/admin/users/' + encodeURIComponent(id)); p = res.player; p.watching = res.watching; } catch (e) {
       view.innerHTML = String(html`<div class="page"><a href="/admin?tab=users" class="row small muted" style="gap:4px;margin-bottom:12px">${ic('chevronLeft')}Admin</a>${empty('alert', "Couldn't load this player", e.message)}</div>`); return;
     }
     draw(p);
@@ -24,7 +24,8 @@ export default async function adminUser(view, { id }) {
       <a href="/admin?tab=users" class="row small muted" style="gap:4px;margin-bottom:12px">${ic('chevronLeft')}Admin</a>
       <div class="card pad-lg">
         <div class="row" style="gap:14px;align-items:center">${avatar(p.username, p.avatarUrl, 'lg')}
-          <div class="grow" style="min-width:0"><div class="h1 ellipsis">${p.username || 'Player'}</div>
+          <div class="grow" style="min-width:0"><div class="row between" style="gap:8px"><div class="h1 ellipsis">${p.username || 'Player'}</div>
+            <button class="icon-btn star-btn ${p.watching ? 'on' : ''}" id="watch" aria-label="Alert me when online" title="Alert me when this player comes online">${ic('star')}</button></div>
             <div class="small muted ellipsis">${p.email}</div>
             <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">
               ${p.online ? html`<span class="badge brand"><i class="live-dot on"></i>Online now</span>` : html`<span class="badge">Last seen ${p.lastSeenAt ? timeAgo(p.lastSeenAt) : 'unknown'}</span>`}
@@ -82,6 +83,11 @@ export default async function adminUser(view, { id }) {
       </section>
     </div>`);
 
+    view.querySelector('#watch').onclick = async (e) => {
+      const b = e.currentTarget; const on = !p.watching;
+      try { await post(`/admin/users/${encodeURIComponent(id)}/watch`, { on }); p.watching = on; b.classList.toggle('on', on); toast(on ? "Starred. You'll get a phone alert when they come online." : 'Removed from your watch list'); }
+      catch (err) { toast(err.message, 'err'); }
+    };
     view.querySelector('#note').onsubmit = (e) => {
       e.preventDefault();
       busy(e.target.querySelector('button'), async () => { await post(`/admin/users/${id}/notes`, { body: new FormData(e.target).get('body') }); toast('Note saved'); load(); });
