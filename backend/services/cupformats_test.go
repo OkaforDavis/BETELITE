@@ -12,6 +12,7 @@ func TestGameFormats(t *testing.T) {
 		{"free_fire", "ffa", true}, {"free_fire", "league", false},
 		{"pubg", "ffa", true}, {"pubg", "league", false},
 		{"mlbb", "league", true}, {"mlbb", "knockout", true}, {"mlbb", "ffa", false},
+		{"blood_strike", "ffa", true}, {"blood_strike", "swiss", true}, {"blood_strike", "league", false},
 	}
 	for _, c := range cases {
 		if got := GameByID(c.game).HasFormat(c.format); got != c.ok {

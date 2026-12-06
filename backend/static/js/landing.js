@@ -42,7 +42,7 @@ export function renderLanding(root) {
       <div class="lp-hero-art" aria-hidden="true">${['codm', 'fc_mobile', 'free_fire'].map((g, i) => html`<div class="lp-stack s${i}" style="--gc:${GAMES[g].color}"><img src="${gameArt(g)}" alt="" decoding="async"><img class="lp-stack-ico" src="${gameIcon(g)}" alt=""></div>`)}</div>
       <div class="lp-eyebrow">${ic('sparkles')} Ghana &amp; Nigeria · 18+</div>
       <h1 class="lp-h1">Play the games you love.<br><span class="brand-text">Win real cash prizes.</span></h1>
-      <p class="lp-sub">Free tournaments, 1v1s and team matches in FC Mobile, eFootball, DLS, Call of Duty: Mobile, Free Fire, PUBG Mobile and Mobile Legends. Prizes in naira and cedis.</p>
+      <p class="lp-sub">Free tournaments, 1v1s and team matches in FC Mobile, eFootball, DLS, Call of Duty: Mobile, Free Fire, PUBG Mobile, Mobile Legends and Blood Strike. Prizes in naira and cedis.</p>
       <div class="lp-ctas"><button class="btn primary lg" data-join type="button">${ic('trophy')} Join free</button>
         <a class="btn secondary lg" href="#lp-cups">See tournaments</a></div>
       <ul class="lp-trust"><li>${ic('checkCircle')} Free to join</li><li>${ic('shield')} AI-verified results</li><li>${ic('bank')} Paid to MoMo &amp; bank</li></ul>
@@ -64,7 +64,7 @@ export function renderLanding(root) {
         ${[
           ['trophy', 'Cash-prize tournaments', 'Knockouts, points and leagues with fixed prizes in ₦ and ₵. Up to the 64-player End-of-Month Platter.'],
           ['swords', '1v1 and bounties', 'Challenge anyone to a free friendly, or take on a bounty: beat the host and the prize is yours.'],
-          ['users', 'Teams, 2v2 to 5v5', 'Build your squad for Call of Duty: Mobile, Free Fire, PUBG Mobile, Mobile Legends and eFootball. Prizes split between the winners.'],
+          ['users', 'Teams, 2v2 to 5v5', 'Build your squad for Call of Duty: Mobile, Free Fire, PUBG Mobile, Blood Strike, Mobile Legends and eFootball. Prizes split between the winners.'],
           ['target', 'Free-for-All rooms', 'Up to 8 players in one CODM room. First to the kill limit takes it all.'],
           ['shield', 'Fair, verified results', 'Our AI reads every result screenshot and checks both names. Disputes go to a real admin.'],
           ['bank', 'Fast payouts', 'Withdraw winnings to MTN MoMo, Telecel, AirtelTigo or any Nigerian bank.'],

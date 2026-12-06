@@ -9,7 +9,7 @@ import { esc } from './ui.js';
 const TOURS = [
   {
     id: 'home', path: /^\/$/, steps: [
-      { title: 'Welcome to CrestArena', text: 'Play real people in FC Mobile, eFootball, DLS, CODM, Free Fire, PUBG Mobile and MLBB. Here is a quick look around. It takes 30 seconds.' },
+      { title: 'Welcome to CrestArena', text: 'Play real people in FC Mobile, eFootball, DLS, CODM, Free Fire, PUBG Mobile, MLBB and Blood Strike. Here is a quick look around. It takes 30 seconds.' },
       { el: '.tab[data-tab=profile]', title: 'First: add your game IDs', text: 'Open Profile and add your in-game name for each game you play. We use it to check your result screenshots.' },
       { el: '.tab[data-tab=play]', title: 'Play 1v1', text: 'Post a challenge or accept one. You play in the game, then upload the final result screen.' },
       { el: '.tab[data-tab=tournaments]', title: 'Compete in cups', text: 'Join cups, or host your own and invite friends.' },
