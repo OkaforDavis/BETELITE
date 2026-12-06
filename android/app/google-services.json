@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "889436668560",
+    "firebase_url": "https://betelite-crest-default-rtdb.firebaseio.com",
+    "project_id": "betelite-crest",
+    "storage_bucket": "betelite-crest.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:889436668560:android:ab6a7f79f5f406a5170e15",
+        "android_client_info": {
+          "package_name": "com.crestarena.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "889436668560-mglt3plakq7deto1u5et0989f519cpk0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBODv14RDgOhLvaBWbPsSATMroFuz2TDz0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "889436668560-mglt3plakq7deto1u5et0989f519cpk0.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
