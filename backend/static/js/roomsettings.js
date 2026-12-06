@@ -1,4 +1,4 @@
-// Room settings for games that have them (Call of Duty: Mobile, Free Fire):
+// Room settings for games that have them (CODM, Free Fire, PUBG, MLBB):
 // mode, map, score and time limit, loadout rules.
 //  - settingsBox(): one-line summary with a "See all settings" fold, for
 //    cups, challenges and matches. Keeps pages short.

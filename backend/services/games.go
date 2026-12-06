@@ -46,6 +46,7 @@ type RoomSpec struct {
 var (
 	footballFormats = []string{"knockout", "league", "swiss"}
 	shooterFormats  = []string{"knockout", "swiss", "ffa"}
+	mobaFormats     = []string{"knockout", "league", "swiss"}
 )
 
 // HasFormat reports whether cups of this game may use the format.
@@ -203,6 +204,67 @@ Reject: Battle Royale results or placements, matches vs bots/AI or training, in-
 		ocrHints: `Garena Free Fire / Free Fire MAX. Valid: a finished 1v1 match against another human, in Lone Wolf mode or a 1v1 custom room (Clash Squad rules), on the final result screen (BOOYAH! / VICTORY or DEFEAT) showing both players' nicknames and the rounds each player won.
 Scoring: "score" is the number of rounds each player won. There are no penalty shoot-outs: penalty_score must be null. List the side shown first (top or left) as LEFT.
 Reject: Battle Royale placements (e.g. a "#1 BOOYAH" ranking of squads), training ground or bot matches, screens during a round, lobby screens, and screens without both nicknames.`,
+	},
+	{
+		ID:           "pubg",
+		Name:         "PUBG MOBILE",
+		Short:        "PUBG Mobile",
+		NameHint:     "Your PUBG Mobile name, exactly as it shows on the match result screen.",
+		IDHint:       "Optional. Your PUBG Mobile Character ID, so your opponent can add you.",
+		ResultScreen: "final result screen (Team Deathmatch scoreboard)",
+		ModeHint:     "a 1v1 Team Deathmatch custom room vs a real player",
+		Settings:     pubgSettings,
+		FFA:          true,
+		FFAMax:       20,
+		Formats:      shooterFormats,
+		TeamSizes:    []int{2, 4},
+		Room: RoomSpec{
+			Mode: "host", Host: "either", CodeLabel: "Room ID", Password: true,
+			HostSteps: []string{
+				"Creating a custom room needs a Room Card (from events or the shop). If you have one, you host.",
+				"Open PUBG Mobile, tap the mode selector above Start, then Room (Custom Room) → Create.",
+				"For a 1v1 choose Arena → Team Deathmatch (e.g. Warehouse) and set a password.",
+				"Type the Room ID and password below. The first player to post becomes the host.",
+				"When your opponent joins, start the match.",
+			},
+			JoinSteps: []string{
+				"Your opponent is hosting. Open PUBG Mobile and go to Room (Custom Room).",
+				"Search the Room ID, enter the password and join.",
+			},
+			Warning: "One of you needs a Room Card to create the room. If neither of you has one, report the match before the time runs out.",
+		},
+		ocrHints: `PUBG MOBILE. Valid: a finished Team Deathmatch / Arena match against another human in a custom room, on the final result screen showing both players' (or both teams') names and the final kill score of each side.
+Scoring: "score" is each side's final team kill score as shown on the result screen. There are no penalty shoot-outs: penalty_score must be null. List the side shown first (top or left) as LEFT.
+Reject: Classic / Battle Royale placement screens ("WINNER WINNER CHICKEN DINNER", rank #N of 100), matches vs bots or training grounds, in-match HUD screens, spectator views, lobby screens, and screens without both names.`,
+	},
+	{
+		ID:           "mlbb",
+		Name:         "Mobile Legends: Bang Bang",
+		Short:        "MLBB",
+		NameHint:     "Your Mobile Legends name, exactly as it shows on the match result screen.",
+		IDHint:       "Your MLBB ID and Zone ID, like 123456789 (1234), so your opponent can add you as a friend and invite you.",
+		ResultScreen: "final result screen (Victory / Defeat with both teams)",
+		ModeHint:     "a 1v1 or 5v5 Custom match vs real players",
+		Settings:     mlbbSettings,
+		Formats:      mobaFormats,
+		TeamSizes:    []int{5},
+		Room: RoomSpec{
+			Mode: "host", Host: "home", CodeLabel: "Your MLBB ID (Zone ID)",
+			HostSteps: []string{
+				"Post your MLBB ID and Zone ID below so your opponent can add you as a friend.",
+				"Open Mobile Legends and tap Play → Custom. Create a room (Classic for a 1v1 duel or 5v5).",
+				"Put your opponent on the other team: invite them from your Friends list once they've added you.",
+				"When they join, start the match.",
+			},
+			JoinSteps: []string{
+				"Wait for your opponent to post their MLBB ID here. You'll get a notification.",
+				"Open Mobile Legends, add them as a friend with that ID, and accept their Custom room invite.",
+			},
+			Warning: "You must be friends in the game to get the invite. Menu names can differ slightly between game versions.",
+		},
+		ocrHints: `Mobile Legends: Bang Bang. Valid: a finished Custom match (Classic, Brawl or a 1v1 duel) between real players, on the final result screen showing VICTORY or DEFEAT and both teams' player names.
+Scoring: give the side that won (VICTORY) score 1 and the side that lost (DEFEAT) score 0, even if the losing side had more kills (destroying the base wins). There are no penalty shoot-outs: penalty_score must be null. List the side shown first (top or left) as LEFT.
+Reject: matches vs AI / bots or Practice mode, hero loading or draft screens, in-match screens, replays, and screens without both teams' names.`,
 	},
 }
 
