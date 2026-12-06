@@ -95,4 +95,16 @@ func TestAdminWatchList(t *testing.T) {
 	if code, out := call("player", "GET", "/api/online-count", nil); code != 200 || out["count"] == nil {
 		t.Fatalf("online count: %d %v", code, out)
 	}
+
+	// Test notification: says how many devices are signed up.
+	if code, out := call("player", "POST", "/api/notifications/test", nil); code != 200 || out["devices"] != float64(0) {
+		t.Fatalf("test push with no devices: %d %v", code, out)
+	}
+	db.Pool.Exec(ctx, "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, $2, 'k', 'a') ON CONFLICT DO NOTHING", uid("player"), "https://push.example.com/"+p)
+	if code, out := call("player", "POST", "/api/notifications/test", nil); code != 200 || out["devices"] != float64(1) {
+		t.Fatalf("test push with a device: %d %v", code, out)
+	}
+	if n := services.PushDevices(ctx, uid("player")); n != 1 {
+		t.Fatalf("PushDevices = %d", n)
+	}
 }

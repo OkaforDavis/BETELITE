@@ -4,7 +4,7 @@
 // for the player's phone and sends a test notification.
 import { post } from './api.js';
 import { html, ic, sheet, sheetHead, toast } from './ui.js';
-import { isIOS } from './pwa.js';
+import { isIOS, syncPushSubscription } from './pwa.js';
 
 const BRANDS = [
   ['honor', 'Honor / Huawei', [
@@ -82,10 +82,22 @@ export function phoneGuide() {
       }));
       root.querySelector('#pg-test').onclick = async (e) => {
         if (!('Notification' in window) || Notification.permission !== 'granted') return toast('Turn on match alerts in Profile first.', 'info');
-        e.currentTarget.disabled = true;
-        try { await post('/notifications/test'); toast('Sent. Lock your phone now: it arrives in about 10 seconds.'); }
-        catch (err) { toast(err.message, 'err'); }
-        setTimeout(() => { e.target.disabled = false; }, 15000);
+        const btn = e.currentTarget; btn.disabled = true;
+        setTimeout(() => { btn.disabled = false; }, 15000);
+        try {
+          await syncPushSubscription(); // make sure this phone is signed up with the current key
+          const { devices } = await post('/notifications/test');
+          if (!devices) return toast("This phone isn't signed up for notifications. Turn match alerts off and on again in Profile.", 'err');
+          toast(`Sent to ${devices} device${devices > 1 ? 's' : ''}. Lock your phone now: it arrives in about 10 seconds.`);
+          const onResult = (ev) => {
+            document.removeEventListener('push_test', onResult);
+            const r = ev.detail || {};
+            if (r.delivered > 0) toast(`Delivered ✓ (${r.delivered} of ${r.devices}). If nothing popped up, the phone's battery settings above are blocking it.`);
+            else toast("It didn't go through: " + ((r.errors || [])[0] || 'unknown problem') + '. Turn match alerts off and on again in Profile.', 'err');
+          };
+          document.addEventListener('push_test', onResult);
+          setTimeout(() => document.removeEventListener('push_test', onResult), 30000);
+        } catch (err) { toast(err.message, 'err'); }
       };
     },
   });

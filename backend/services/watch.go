@@ -7,6 +7,7 @@ import (
 
 	"betelite-go/config"
 	"betelite-go/db"
+	"betelite-go/ws"
 )
 
 // Admin watch list: admins star players and get a phone alert when one of
@@ -147,5 +148,8 @@ func SendTestPush(uid string, admin bool) {
 	if admin {
 		p["level"] = "admin"
 	}
-	sendPush(uid, p)
+	res := sendPush(uid, p)
+	if Hub != nil {
+		ws.SendEvent(Hub, uid, "push_test", res)
+	}
 }

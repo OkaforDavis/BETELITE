@@ -3,7 +3,11 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"log"
+	"net/url"
+	"strings"
 	"unicode/utf8"
 
 	webpush "github.com/SherClockHolmes/webpush-go"
@@ -71,8 +75,16 @@ func ChatPush(to []string, from, title, body, url, tag string) {
 	}
 }
 
-func sendPush(uid string, payload map[string]any) {
+// PushResult says what happened when a push was sent to one player.
+type PushResult struct {
+	Devices   int      `json:"devices"`   // phones/browsers signed up for notifications
+	Delivered int      `json:"delivered"` // accepted by the phone's push service
+	Errors    []string `json:"errors,omitempty"`
+}
+
+func sendPush(uid string, payload map[string]any) (res PushResult) {
 	if config.Cfg.VAPIDPrivateKey == "" || db.Pool == nil {
+		res.Errors = append(res.Errors, "notifications are not set up on the server")
 		return
 	}
 	ctx := context.Background()
@@ -80,12 +92,14 @@ func sendPush(uid string, payload map[string]any) {
 	var enabled bool = true
 	db.Pool.QueryRow(ctx, "SELECT push_notifications FROM users WHERE id = $1", uid).Scan(&enabled)
 	if !enabled {
+		res.Errors = append(res.Errors, "notifications are turned off in your profile")
 		return
 	}
 
 	body, _ := json.Marshal(payload)
 	rows, err := db.Pool.Query(ctx, "SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = $1", uid)
 	if err != nil {
+		res.Errors = append(res.Errors, "couldn't read your devices")
 		return
 	}
 	var subs []webpush.Subscription
@@ -96,6 +110,7 @@ func sendPush(uid string, payload map[string]any) {
 		}
 	}
 	rows.Close()
+	res.Devices = len(subs)
 
 	for _, s := range subs {
 		resp, err := webpush.SendNotification(body, &s, &webpush.Options{
@@ -107,11 +122,44 @@ func sendPush(uid string, payload map[string]any) {
 		})
 		if err != nil {
 			log.Printf("[PUSH] send failed: %v", err)
+			res.Errors = append(res.Errors, "couldn't reach the push service")
 			continue
 		}
+		code := resp.StatusCode
+		var detail []byte
+		if code >= 300 {
+			detail, _ = io.ReadAll(io.LimitReader(resp.Body, 300))
+		}
 		resp.Body.Close()
-		if resp.StatusCode == 404 || resp.StatusCode == 410 {
+		switch {
+		case code >= 200 && code < 300:
+			res.Delivered++
+		case code == 404 || code == 410:
+			// The phone threw this sign-up away; the app signs up again next time it opens.
 			db.Pool.Exec(ctx, "DELETE FROM push_subscriptions WHERE endpoint = $1", s.Endpoint)
+			res.Errors = append(res.Errors, "an old device sign-up expired and was removed")
+		default:
+			// 403 usually means the sign-up was made with a different server key.
+			log.Printf("[PUSH] %s rejected push for %s: %d %s", pushHost(s.Endpoint), uid, code, strings.TrimSpace(string(detail)))
+			res.Errors = append(res.Errors, fmt.Sprintf("the push service refused it (%d)", code))
 		}
 	}
+	return
+}
+
+func pushHost(endpoint string) string {
+	if u, err := url.Parse(endpoint); err == nil {
+		return u.Host
+	}
+	return "?"
+}
+
+// PushDevices counts the devices a player has signed up for notifications.
+func PushDevices(ctx context.Context, uid string) int {
+	if db.Pool == nil {
+		return 0
+	}
+	var n int
+	db.Pool.QueryRow(ctx, "SELECT COUNT(*) FROM push_subscriptions WHERE user_id = $1", uid).Scan(&n)
+	return n
 }

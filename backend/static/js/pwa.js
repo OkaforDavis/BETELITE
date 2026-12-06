@@ -266,15 +266,36 @@ export async function enablePush() {
   return syncPushSubscription(true);
 }
 
+function sameKey(buf, key) {
+  if (!buf) return true; // older browsers don't tell us; assume it's fine
+  const a = new Uint8Array(buf);
+  return a.length === key.length && a.every((v, i) => v === key[i]);
+}
+
+// Sign this phone up again whenever the app comes back to the screen (at most
+// hourly), so a sign-up the phone dropped while asleep is replaced quickly.
+let lastSync = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - lastSync > 3600e3) syncPushSubscription();
+});
+
 export async function syncPushSubscription(announce = false) {
   if (pushState() !== 'granted') return false;
   try {
     const r = reg || (await navigator.serviceWorker.ready);
     const { publicKey } = await quietGet('/notifications/vapid-public-key');
     if (!publicKey) return false;
+    const key = urlBase64ToUint8Array(publicKey);
     let sub = await r.pushManager.getSubscription();
-    if (!sub) sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) });
+    // A sign-up made with an old server key is refused by the push service
+    // forever, so throw it away and sign up again.
+    if (sub && !sameKey(sub.options?.applicationServerKey, key)) {
+      await sub.unsubscribe().catch(() => {});
+      sub = null;
+    }
+    if (!sub) sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
     await quietPost('/notifications/subscribe', sub.toJSON());
+    lastSync = Date.now();
     if (announce) toast("Match alerts are on. We'll notify you when it's your move.");
     return true;
   } catch (e) {
