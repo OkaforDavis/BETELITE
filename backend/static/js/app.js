@@ -216,6 +216,7 @@ function wireRealtime() {
     document.dispatchEvent(new CustomEvent('match_update', { detail: m }));
   });
   rt.on('match_room', (d) => document.dispatchEvent(new CustomEvent('match_room', { detail: d })));
+  rt.on('push_test', (d) => document.dispatchEvent(new CustomEvent('push_test', { detail: d })));
   rt.on('force_logout', () => forceSignOut());
   rt.on('status', (s) => { if (s === 'online') setTimeout(sendPresence, 800); });
   rt.on('match_chat', (d) => {

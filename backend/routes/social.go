@@ -28,8 +28,12 @@ func SetupSocialRoutes(api fiber.Router) {
 
 	// A test notification to my own phone (Profile → notification setup).
 	api.Post("/notifications/test", append(auth, func(c *fiber.Ctx) error {
-		go services.SendTestPush(middleware.GetUID(c), middleware.HasPerm(c, services.PermUsers) || middleware.IsOwner(c))
-		return utils.SendSuccess(c, fiber.Map{})
+		uid := middleware.GetUID(c)
+		devices := services.PushDevices(c.Context(), uid)
+		if devices > 0 {
+			go services.SendTestPush(uid, middleware.HasPerm(c, services.PermUsers) || middleware.IsOwner(c))
+		}
+		return utils.SendSuccess(c, fiber.Map{"devices": devices})
 	})...)
 
 	api.Get("/tournaments/:id/chat", append(auth, func(c *fiber.Ctx) error {
