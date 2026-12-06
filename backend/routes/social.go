@@ -21,6 +21,17 @@ func SetupSocialRoutes(api fiber.Router) {
 		return utils.SendSuccess(c, fiber.Map{"online": services.OnlineAmong(in.IDs)})
 	})...)
 
+	// "X players online now" (Home).
+	api.Get("/online-count", append(auth, func(c *fiber.Ctx) error {
+		return utils.SendSuccess(c, fiber.Map{"count": services.OnlinePlayers()})
+	})...)
+
+	// A test notification to my own phone (Profile → notification setup).
+	api.Post("/notifications/test", append(auth, func(c *fiber.Ctx) error {
+		go services.SendTestPush(middleware.GetUID(c), middleware.HasPerm(c, services.PermUsers) || middleware.IsOwner(c))
+		return utils.SendSuccess(c, fiber.Map{})
+	})...)
+
 	api.Get("/tournaments/:id/chat", append(auth, func(c *fiber.Ctx) error {
 		chat, err := services.GetCupChat(c.Context(), c.Params("id"), middleware.GetUID(c), middleware.HasPerm(c, services.PermCups))
 		if err != nil {

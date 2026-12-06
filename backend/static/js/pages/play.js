@@ -9,6 +9,7 @@ import { navigate } from '../router.js';
 import { refreshProfile, refreshCurrent } from '../app.js';
 import * as rt from '../realtime.js';
 import { settingsPicker, bindSettingsPicker } from '../roomsettings.js';
+import { dotAvatar, onlineDots } from '../social.js';
 import { myTeams, sizesFor, sizeLabel, lineupPicker, bindLineupPicker, lineupSheet } from '../teams.js';
 
 const WIN_PCT = 80;
@@ -49,10 +50,11 @@ export default async function play(view, { query }) {
     const { challenges } = await get('/lobby');
     const uid = store.get().profile.id;
     const list = challenges.filter((c) => !filter || c.game === filter);
+    setTimeout(() => onlineDots(body), 0); // green dot on players who are online
     body.innerHTML = String(html`${gameChips(filter, { all: true })}
       <div style="margin-top:14px">${list.length ? html`<div class="list">${list.map((c) => html`
         <div class="list-row">
-          ${avatar(c.creatorName, c.creatorAvatar, c.creatorId === uid ? 'me' : '')}
+          ${dotAvatar(c.creatorId, c.creatorName, c.creatorAvatar, c.creatorId === uid ? 'me' : '')}
           <div class="grow">
             <div class="h3 ellipsis">${c.creatorId === uid ? 'Your challenge' : c.teamSize > 1 ? c.teamName : c.creatorName}</div>
             <div class="small muted ellipsis">${c.teamSize > 1 ? html`<b class="brand-text">${sizeLabel(c.teamSize)}</b> · ` : ''}${c.amount ? '' : 'Friendly · '}${c.gameName} · ${c.teamSize > 1 ? (c.lineup || []).map((p) => p.username).join(', ') : c.creatorTag || '—'} · ${timeAgo(c.createdAt)}</div>

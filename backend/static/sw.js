@@ -6,7 +6,7 @@ const SHELL = [
   '/',
   '/css/app.css',
   '/js/app.js', '/js/landing.js', '/js/gamebrand.js', '/js/pages/adminuser.js', '/js/pages/clips.js',
-  '/js/social.js', '/js/pages/messages.js', '/js/api.js', '/js/store.js', '/js/ui.js', '/js/icons.js', '/js/router.js', '/js/teams.js', '/js/pages/teams.js',
+  '/js/social.js', '/js/pages/messages.js', '/js/phoneguide.js', '/js/api.js', '/js/store.js', '/js/ui.js', '/js/icons.js', '/js/router.js', '/js/teams.js', '/js/pages/teams.js',
   '/js/realtime.js', '/js/pwa.js', '/js/auth.js', '/js/consent.js', '/js/components.js', '/js/gameid.js', '/js/invite.js', '/js/skeletons.js', '/js/progress.js', '/js/pull.js',
   '/js/pages/home.js', '/js/pages/play.js', '/js/pages/match.js', '/js/pages/tournaments.js',
   '/js/pages/tournament.js', '/js/pages/wallet.js', '/js/pages/profile.js', '/js/pages/notifications.js',
@@ -83,30 +83,56 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data?.text() }; }
+  event.waitUntil(showPush(data));
+});
+
+// Buzz patterns. Websites can't choose the sound of a notification when the
+// app is closed, so the buzz is what makes ours recognisable.
+const BUZZ = {
+  ping: [300, 120, 300, 120, 700, 200, 300, 120, 300],          // "I'm ready" match alert
+  admin: [600, 150, 600, 150, 600, 300, 1000, 200, 600, 150, 600], // admin alerts: longest
+  chat: [250, 90, 250, 90, 450],                                  // every chat message
+  normal: [300, 120, 300],
+};
+
+async function showPush(data) {
   const title = data.title || 'CrestArena';
   const ping = data.tag === 'match_ping';
-  const options = {
-    body: data.body || data.message || '',
+  const admin = data.level === 'admin';
+  const chat = data.kind === 'chat';
+  const url = data.url || '/';
+  const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  wins.forEach((c) => c.postMessage({ type: 'push', payload: data }));
+  // Looking at that exact chat right now? The app already shows it and plays the sound.
+  const path = url.split('?')[0];
+  if (chat && wins.some((c) => c.focused && c.visibilityState === 'visible' && new URL(c.url).pathname === path)) return;
+
+  let body = data.body || data.message || '';
+  let lines = [];
+  if (chat) {
+    // One notification per chat: keep the last few lines and a count.
+    const old = await self.registration.getNotifications({ tag: data.tag });
+    const prev = old[0]?.data || {};
+    lines = [...(prev.lines || []), data.line || body].slice(-5);
+    const count = (prev.count || 0) + 1;
+    body = count > 1 ? `${count} new messages\n${lines.slice(-3).join('\n')}` : lines[0];
+    data.count = count;
+  }
+  return self.registration.showNotification(title, {
+    body,
     icon: '/icons/icon-192.png',
     badge: '/icons/badge-96.png',
     tag: data.tag || 'crestarena',
     renotify: true,
-    // "I'm ready" alerts: a long, recognisable buzz pattern and they stay on
-    // screen until tapped. (Browsers don't let websites pick the sound of a
-    // background notification; the app plays the match sound when it's open.)
-    vibrate: ping ? [300, 120, 300, 120, 700, 200, 300, 120, 300] : [120, 60, 120],
-    requireInteraction: ping,
-    actions: ping ? [{ action: 'open', title: 'Open match' }] : [],
-    data: { url: data.url || '/' },
-  };
-  event.waitUntil(
-    self.registration.showNotification(title, options).then(() =>
-      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) =>
-        list.forEach((c) => c.postMessage({ type: 'push', payload: data }))
-      )
-    )
-  );
-});
+    silent: false,
+    vibrate: ping ? BUZZ.ping : admin ? BUZZ.admin : chat ? BUZZ.chat : BUZZ.normal,
+    // Admin alerts and "I'm ready" alerts stay on screen until tapped.
+    requireInteraction: ping || admin,
+    timestamp: Date.now(),
+    actions: ping ? [{ action: 'open', title: 'Open match' }] : chat ? [{ action: 'open', title: 'Reply' }] : admin ? [{ action: 'open', title: 'Open' }] : [],
+    data: { url, lines, count: data.count || 0 },
+  });
+}
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();

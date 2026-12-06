@@ -36,7 +36,20 @@ func setupAdminTools(admin fiber.Router) {
 			}
 		}
 		sort.Slice(list, func(i, j int) bool { return list[i].Since.Before(list[j].Since) })
-		return utils.SendSuccess(c, fiber.Map{"online": list, "count": len(list)})
+		watch, _ := services.WatchList(c.Context(), middleware.GetUID(c))
+		return utils.SendSuccess(c, fiber.Map{"online": list, "count": len(list), "watch": watch})
+	})
+
+	// Watch list: alert me when this player comes online.
+	admin.Post("/users/:id/watch", users, func(c *fiber.Ctx) error {
+		var in struct {
+			On bool `json:"on"`
+		}
+		c.BodyParser(&in)
+		if err := services.SetWatch(c.Context(), middleware.GetUID(c), c.Params("id"), in.On); err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"watching": in.On})
 	})
 
 	// One player's full page.
@@ -47,7 +60,7 @@ func setupAdminTools(admin fiber.Router) {
 		if err != nil {
 			return fail(c, err)
 		}
-		return utils.SendSuccess(c, fiber.Map{"player": p})
+		return utils.SendSuccess(c, fiber.Map{"player": p, "watching": services.IsWatching(c.Context(), middleware.GetUID(c), uid)})
 	})
 
 	admin.Post("/users/:id/restrict", users, func(c *fiber.Ctx) error {

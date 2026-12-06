@@ -61,6 +61,7 @@ func main() {
 		return id.UID, nil
 	}
 	ws.DisplayName = func(uid string) string { return services.Username(context.Background(), uid) }
+	ws.OnOnline = services.OnUserOnline
 	ws.CanChat = func(uid, room string) bool {
 		if !strings.HasPrefix(room, "stream:") {
 			return true // match rooms: opponents can always talk

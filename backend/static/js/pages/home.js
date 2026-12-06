@@ -1,4 +1,4 @@
-import { get } from '../api.js';
+import { get, quietGet } from '../api.js';
 import { store } from '../store.js';
 import { html, ic, skeleton, empty, sectionError } from '../ui.js';
 import { sk } from '../skeletons.js';
@@ -17,8 +17,9 @@ export default async function home(view) {
     if (canInstall()) setup.push(['phone', 'Install the app', 'Faster, full-screen, works offline', 'install']);
 
     view.innerHTML = String(html`<div class="page">
-      <div class="eyebrow">Welcome back</div>
-      <div class="h1" style="margin-top:6px">${firstName}</div>
+      <div class="row between" style="gap:10px;align-items:flex-end"><div><div class="eyebrow">Welcome back</div>
+        <div class="h1" style="margin-top:6px">${firstName}</div></div>
+        <a class="online-pill" id="online-pill" href="/play" hidden><span class="live-dot on"></span><span id="online-n"></span></a></div>
 
       <section class="section" aria-labelledby="now">
         <div class="section-head"><h2 class="h2" id="now">Your match</h2>${current ? html`<a href="/play">All matches</a>` : ''}</div>
@@ -51,11 +52,12 @@ export default async function home(view) {
 
     view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = async () => {
       const act = b.dataset.act;
-      if (act === 'push') { if (await enablePush()) draw(); }
+      if (act === 'push') { if (await enablePush()) { draw(); (await import('../phoneguide.js')).phoneGuide(); } }
       else if (act === 'install') promptInstall();
       else (await import("../router.js")).navigate("/profile?section=games");
     }));
 
+    showOnlineCount(view);
     loadTournaments();
     loadLive();
   };
@@ -111,4 +113,18 @@ function nowBody(current) {
       <div class="h3" style="margin-top:12px">Tournaments</div>
       <div class="small muted">Cash prizes, free to enter.${store.get().hostCupsEnabled ? ' Or host your own cup.' : ''}</div></a>
   </div>`;
+}
+
+// "23 players online" on Home (refreshed while Home is open, without redrawing it).
+export async function showOnlineCount(view) {
+  const pill = view.querySelector('#online-pill'); if (!pill) return;
+  const tick = async () => {
+    if (!pill.isConnected) return clearInterval(t);
+    const { count } = await quietGet('/online-count').catch(() => ({}));
+    if (!count) return;
+    pill.querySelector('#online-n').textContent = `${count} online`;
+    pill.hidden = false;
+  };
+  const t = setInterval(() => document.visibilityState === 'visible' && tick(), 30000);
+  tick();
 }

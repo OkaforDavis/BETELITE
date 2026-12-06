@@ -172,6 +172,15 @@ func SendCupChat(ctx context.Context, tid, uid string, admin bool, body string) 
 			ws.SendEvent(Hub, p, "cup_chat", map[string]any{"tournamentId": tid, "message": m})
 		}
 	}
+	others := []string{}
+	for _, p := range append(append([]string{}, players...), host) {
+		if p != "" && p != uid {
+			others = append(others, p)
+		}
+	}
+	var cupName string
+	db.Pool.QueryRow(ctx, "SELECT name FROM tournaments WHERE id = $1", tid).Scan(&cupName)
+	ChatPush(others, m.Username, cupName+" · cup chat", body, "/tournaments/"+tid+"?tab=chat", "chat_cup_"+tid)
 	return m, nil
 }
 
@@ -304,13 +313,7 @@ func SendDM(ctx context.Context, uid, to, body string) (*SocialMessage, error) {
 		ws.SendEvent(Hub, to, "dm", map[string]any{"from": uid, "message": m})
 		ws.SendEvent(Hub, uid, "dm", map[string]any{"to": to, "message": m})
 	}
-	if (Hub == nil || !Hub.IsOnline(to)) && chatPushAllowed("dm:"+uid+":"+to) {
-		preview := body
-		if utf8.RuneCountInString(preview) > 80 {
-			preview = string([]rune(preview)[:80]) + "…"
-		}
-		go sendPush(to, map[string]any{"title": m.Username + " (message)", "body": preview, "url": "/messages/" + uid, "tag": "dm_" + uid, "kind": "dm"})
-	}
+	ChatPush([]string{to}, m.Username, m.Username, body, "/messages/"+uid, "chat_dm_"+uid)
 	return m, nil
 }
 

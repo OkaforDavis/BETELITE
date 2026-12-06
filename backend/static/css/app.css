@@ -851,3 +851,13 @@ html { overflow-x: hidden; }
   .appbar .icon-btn { width: 36px; }
 }
 @media (max-width: 400px) { .appbar .balance-pill .plus { display: none; } }
+
+/* Notifications: setup guide, watch stars, online pill */
+.guide-steps { margin: 14px 0 10px; padding-left: 22px; display: grid; gap: 10px; font-size: 14px; line-height: 1.45; }
+.guide-steps li::marker { color: var(--brand); font-weight: 700; }
+.star-btn { color: var(--text-3); flex: none; }
+.star-btn.on { color: var(--gold); }
+.star-btn.on svg { fill: currentColor; }
+.online-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--r-pill); background: var(--brand-soft, rgba(0,230,118,.12)); color: var(--brand); font-size: 13px; font-weight: 600; flex: none; }
+.online-pill[hidden] { display: none; }
+#on-watch .small svg, #on-list + .tiny svg { display: inline; width: 14px; height: 14px; vertical-align: -2px; }

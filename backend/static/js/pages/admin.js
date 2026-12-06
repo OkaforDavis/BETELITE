@@ -21,9 +21,11 @@ export default async function admin(view, { query }) {
   view.innerHTML = String(html`<div class="page">
     <div class="h1">Admin</div>
     ${can('admins') ? '' : html`<p class="small muted row" style="margin-top:4px;gap:6px;align-items:flex-start">${ic('shield')}<span>Your access: ${tabs.slice(1).map(([, l]) => l).join(', ')}. Ask the owner for more.</span></p>`}
+    <button class="notice brand" id="admin-alerts" type="button" style="margin-top:12px;width:100%;text-align:left;color:inherit">${ic('bellRing')}<div class="grow small"><b>Never miss an admin alert.</b> Admin alerts buzz longest and stay on screen until you tap them. Set up your phone once and send a test.</div>${ic('chevronRight')}</button>
     <div class="chips" style="margin-top:14px" role="tablist">${tabs.map(([k, l]) => html`<button class="chip" data-tab="${k}" role="tab">${l}</button>`)}</div>
     <div id="body" style="margin-top:16px"></div></div>`);
   const body = view.querySelector('#body');
+  view.querySelector('#admin-alerts').onclick = async () => (await import('../phoneguide.js')).phoneGuide();
   view.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; draw(); }));
 
   async function draw() {
@@ -523,18 +525,53 @@ async function adminsTab(body, redraw) {
 }
 
 // ── Online now ─────────────────────────────────────────────────────
+// Updates by itself every 10 s, but only changes the rows that changed (no
+// page jump). Star a player to get a phone alert when they come online.
 let onlineTimer = null;
 async function onlineTab(body) {
   clearInterval(onlineTimer);
+  body.innerHTML = String(html`<div class="row between" style="margin-bottom:12px"><div class="h2"><i class="live-dot on"></i> <span id="on-count">…</span> online now</div><span class="tiny faint">Live</span></div>
+    <div id="on-watch"></div>
+    <div class="list" id="on-list">${skeleton(56, 3)}</div>
+    <p class="tiny faint" style="margin-top:10px">${ic('star')} Star a player to get a phone alert when they open the app.</p>`);
+  let last = '';
+  let watched = new Set();
+  const row = (o) => html`<div class="list-row online-row" data-uid="${o.userId}">
+      <a class="grow" href="/admin/users/${o.userId}" style="min-width:0;color:inherit"><div class="h3 ellipsis">${o.username || 'Player'} <span class="tiny faint">${o.country || ''}</span></div>
+        <div class="small muted ellipsis">${o.path || '—'} · ${o.device || 'app'}${o.devices > 1 ? ` · ${o.devices} devices` : ''}</div></a>
+      <span class="tiny faint">${o.since && !o.since.startsWith('0001') ? timeAgo(o.since) : ''}</span>
+      <button class="icon-btn star-btn ${watched.has(o.userId) ? 'on' : ''}" data-star="${o.userId}" aria-label="Alert me when online">${ic('star')}</button></div>`;
   const draw = async () => {
     if (!body.isConnected) { clearInterval(onlineTimer); return; }
-    const { online, count } = await get('/admin/online');
-    body.innerHTML = String(html`<div class="row between" style="margin-bottom:12px"><div class="h2"><i class="live-dot on"></i> ${count} online now</div><span class="tiny faint">Updates every 10 s</span></div>
-      <div class="list">${online.length ? online.map((o) => html`<a class="list-row" href="/admin/users/${o.userId}" style="color:inherit">
-        <div class="grow" style="min-width:0"><div class="h3 ellipsis">${o.username || 'Player'} <span class="tiny faint">${o.country || ''}</span></div>
-          <div class="small muted ellipsis">${o.path || '—'} · ${o.device || 'app'}${o.devices > 1 ? ` · ${o.devices} devices` : ''}</div></div>
-        <span class="tiny faint">${o.since && !o.since.startsWith('0001') ? timeAgo(o.since) : ''}</span>${ic('chevronRight', 'chev')}</a>`) : html`<div class="list-row muted small">Nobody is online right now</div>`}</div>`);
+    const { online, count, watch = [] } = await get('/admin/online');
+    const sig = JSON.stringify([online.map((o) => [o.userId, o.path, o.device, o.devices]), watch]);
+    if (sig === last) return; // nothing changed: leave the page alone
+    last = sig;
+    watched = new Set(watch.map((w) => w.userId));
+    body.querySelector('#on-count').textContent = count;
+    body.querySelector('#on-watch').innerHTML = String(watch.length ? html`<div class="card flat" style="margin-bottom:12px;padding:12px"><div class="small muted" style="margin-bottom:8px">${ic('star')} Your watch list</div>
+      <div class="chips">${watch.map((w) => html`<a class="chip ${w.online ? 'active' : ''}" href="/admin/users/${w.userId}"><span class="live-dot ${w.online ? 'on' : ''}"></span> ${w.username}</a>`)}</div></div>` : '');
+    const list = body.querySelector('#on-list');
+    if (!online.length) { list.innerHTML = String(html`<div class="list-row muted small">Nobody is online right now</div>`); return; }
+    // Patch rows in place: keep existing ones, add new ones, drop people who left.
+    const want = new Map(online.map((o) => [o.userId, o]));
+    list.querySelectorAll(':scope > :not(.online-row)').forEach((n) => n.remove());
+    list.querySelectorAll('.online-row').forEach((n) => { if (!want.has(n.dataset.uid)) n.remove(); });
+    online.forEach((o, i) => {
+      const tmp = document.createElement('div'); tmp.innerHTML = String(row(o));
+      const fresh = tmp.firstElementChild;
+      const cur = list.querySelector(`.online-row[data-uid="${CSS.escape(o.userId)}"]`);
+      if (cur) { if (cur.innerHTML !== fresh.innerHTML) cur.replaceWith(fresh); }
+      else list.insertBefore(fresh, list.children[i] || null);
+    });
   };
+  body.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-star]'); if (!b) return;
+    const on = !b.classList.contains('on');
+    b.classList.toggle('on', on);
+    try { await post(`/admin/users/${b.dataset.star}/watch`, { on }); toast(on ? "Starred. You'll get an alert when they come online." : 'Removed from your watch list'); last = ''; draw(); }
+    catch (err) { b.classList.toggle('on', !on); toast(err.message, 'err'); }
+  });
   await draw();
   onlineTimer = setInterval(() => { if (document.visibilityState === 'visible') draw().catch(() => {}); }, 10000);
 }
