@@ -14,6 +14,7 @@ import { render as rerender } from './router.js';
 import { installPullToRefresh } from './pull.js';
 import { matchSound, chatSound, matchBanner } from './alert.js';
 import { chatVisible } from './chat.js';
+import { cupChatVisible, threadVisible } from './social.js';
 
 captureInvite();
 
@@ -34,6 +35,8 @@ route('/support', () => import('./pages/support.js'), { tab: 'profile', skeleton
 route('/teams', () => import('./pages/teams.js'), { tab: 'play', skeleton: sk.notifications });
 route('/admin/users/:id', () => import('./pages/adminuser.js'), { tab: 'profile', skeleton: sk.notifications });
 route('/clips', () => import('./pages/clips.js'), { tab: 'home', skeleton: sk.notifications });
+route('/messages', () => import('./pages/messages.js'), { tab: 'profile', skeleton: sk.notifications });
+route('/messages/:uid', () => import('./pages/messages.js'), { tab: 'profile', skeleton: sk.notifications });
 route('/admin', () => import('./pages/admin.js'), { skeleton: sk.admin });
 route('/join/:code', () => import('./pages/home.js'), { tab: 'home', skeleton: sk.home });
 
@@ -56,7 +59,12 @@ export async function refreshUnread() {
   store.set({ unread });
   setBadge(unread);
 }
-export const refreshAll = () => Promise.all([refreshProfile(), refreshCurrent(), refreshUnread()]);
+// Unread direct messages (the chat icon in the top bar).
+export async function refreshDMUnread() {
+  const { unread } = await quietGet('/dm').catch(() => ({ unread: 0 }));
+  store.set({ dmUnread: unread || 0 });
+}
+export const refreshAll = () => Promise.all([refreshProfile(), refreshCurrent(), refreshUnread(), refreshDMUnread()]);
 
 // ── Shell ───────────────────────────────────────────────────────────
 const TABS = [
@@ -75,6 +83,7 @@ function mountShell() {
       <header class="appbar">
         <a href="/" aria-label="CrestArena home"><img class="brand" src="/icons/wordmark.png" alt="CrestArena" height="22"></a>
         <div class="spacer"></div>
+        <a class="icon-btn" href="/messages" aria-label="Messages" id="dmbtn">${ic('chat')}<span class="count" hidden></span></a>
         <a class="icon-btn" href="/notifications" aria-label="Notifications" id="bell">${ic('bell')}<span class="count" hidden></span></a>
         <a class="balance-pill num" href="/wallet" aria-label="Wallet balance"><span id="balance">—</span><span class="plus">${ic('plus')}</span></a>
       </header>
@@ -93,12 +102,15 @@ function mountShell() {
     });
   });
 
-  store.subscribe(({ profile, unread, current }) => {
+  store.subscribe(({ profile, unread, current, dmUnread }) => {
     if (!$("#balance")) return;
     if (profile) $("#balance").textContent = money(profile.balance, profile.currency);
     const badge = $('#bell .count');
     badge.hidden = !unread;
     badge.textContent = unread > 9 ? '9+' : unread;
+    const dm = $('#dmbtn .count');
+    dm.hidden = !dmUnread;
+    dm.textContent = dmUnread > 9 ? '9+' : dmUnread;
     const uid = profile?.id;
     const actionNeeded = current && (current.status === 'ready' || (current.status === 'submitted' && current.submittedBy !== uid));
     $('.tab[data-tab=play] .dot').hidden = !actionNeeded;
@@ -216,8 +228,24 @@ function wireRealtime() {
       matchBanner({ title: 'New message from your opponent', message: text, url: '/match/' + d.matchId, chat: true });
     }
   });
+  rt.on('cup_chat', (d) => {
+    document.dispatchEvent(new CustomEvent('cup_chat', { detail: d }));
+    const msg = d?.message;
+    if (!msg || msg.userId === store.get().profile?.id || cupChatVisible(d.tournamentId)) return;
+    chatSound();
+    matchBanner({ title: `${msg.username} in cup chat`, message: msg.body.length > 90 ? msg.body.slice(0, 90) + '…' : msg.body, url: `/tournaments/${d.tournamentId}?tab=chat`, chat: true });
+  });
+  rt.on('dm', (d) => {
+    document.dispatchEvent(new CustomEvent('dm', { detail: d }));
+    const msg = d?.message;
+    if (!msg || !d.from) return; // my own message, echoed to my other devices
+    if (threadVisible(d.from)) return;
+    refreshDMUnread();
+    chatSound();
+    matchBanner({ title: `Message from ${msg.username}`, message: msg.body.length > 90 ? msg.body.slice(0, 90) + '…' : msg.body, url: '/messages/' + d.from, chat: true });
+  });
   navigator.serviceWorker?.addEventListener('message', (e) => {
-    if (e.data?.type === 'push') refreshUnread();
+    if (e.data?.type === 'push') { refreshUnread(); refreshDMUnread(); }
   });
 }
 
@@ -292,6 +320,7 @@ async function onUser(user) {
   loadHolidays();
   refreshCurrent();
   refreshUnread();
+  refreshDMUnread();
   handleDepositReturn();
   travelPrompt();
   syncPushSubscription();

@@ -549,6 +549,32 @@ var migrations = []string{
 		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 		PRIMARY KEY (clip_id, user_id)
 	);`,
+
+	// 27: cup chat rooms, direct messages and blocks.
+	`CREATE TABLE IF NOT EXISTS cup_messages (
+		id TEXT PRIMARY KEY,
+		tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		body TEXT NOT NULL,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	);
+	CREATE INDEX IF NOT EXISTS idx_cup_messages ON cup_messages (tournament_id, created_at DESC);
+	CREATE TABLE IF NOT EXISTS dm_messages (
+		id TEXT PRIMARY KEY,
+		from_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		to_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		body TEXT NOT NULL,
+		read_at TIMESTAMPTZ,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	);
+	CREATE INDEX IF NOT EXISTS idx_dm_pair ON dm_messages (from_id, to_id, created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_dm_to ON dm_messages (to_id, read_at);
+	CREATE TABLE IF NOT EXISTS dm_blocks (
+		blocker TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		blocked TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		PRIMARY KEY (blocker, blocked)
+	);`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.

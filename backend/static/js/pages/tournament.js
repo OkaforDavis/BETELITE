@@ -11,13 +11,14 @@ import { refreshProfile, refreshCurrent } from '../app.js';
 import { settingsBox } from '../roomsettings.js';
 import { gameIcon, gameArt } from '../gamebrand.js';
 import { shrinkScreenshot } from './match.js';
+import { mountCupChat, dotAvatar, onlineDots } from '../social.js';
 
 const when = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 const ordinal = (n) => n + ({ 1: 'st', 2: 'nd', 3: 'rd' }[n] || 'th');
 
-export default async function tournamentPage(view, { id }) {
-  let tab = 'overview';
+export default async function tournamentPage(view, { id, query = {} }) {
+  let tab = query.tab === 'chat' ? 'chat' : 'overview';
   let data;
   // The router already shows this page's skeleton.
 
@@ -45,6 +46,7 @@ export default async function tournamentPage(view, { id }) {
     const roundLabel = t.totalRounds ? `Round ${t.currentRound} of ${t.totalRounds}` : `Round ${t.currentRound}`;
     const isHost = !!t.hostId && t.hostId === uid;
     const canEdit = (isHost || can('cups')) && ['open', 'active'].includes(t.status);
+    const chatOK = t.joined || isHost || can('cups'); // cup chat room: players, host, admins
     const fillBy = t.fillDeadline && t.status === 'open' ? new Date(t.fillDeadline) : null;
 
     view.innerHTML = String(html`<div class="page">
@@ -100,6 +102,7 @@ export default async function tournamentPage(view, { id }) {
         <button role="tab" data-tab="overview">Overview</button>
         <button role="tab" data-tab="${second}">${ffa ? 'Players' : second === 'table' ? 'Table' : 'Bracket'}</button>
         ${ffa ? '' : html`<button role="tab" data-tab="matches">Matches</button>`}
+        ${chatOK ? html`<button role="tab" data-tab="chat">Chat</button>` : ''}
       </div>
       <div id="tab-body" style="margin-top:16px"></div>
     </div>`);
@@ -131,11 +134,14 @@ export default async function tournamentPage(view, { id }) {
     function drawTab() {
       view.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
       const el = view.querySelector('#tab-body');
+      if (tab === 'chat' && !chatOK) tab = 'overview';
+      if (tab === 'chat') { mountCupChat(el, t); return; }
       if (tab === 'overview') el.innerHTML = String(overview(t));
       else if (tab === 'table') el.innerHTML = String(ffa ? ffaTable(t, standings, uid) : table(t, standings, uid));
       else if (tab === 'bracket') el.innerHTML = String(bracket(t, matches, uid));
       else el.innerHTML = String(matches.length ? html`<div class="list">${matches.map(matchRow)}</div>`
         : html`<div class="card flat">${empty('list', 'No matches yet', 'Fixtures are created automatically when the tournament is full.')}</div>`);
+      onlineDots(el);
     }
   }
 
@@ -315,7 +321,7 @@ function table(t, rows, uid) {
   return html`<div class="card" style="padding:6px 4px;overflow-x:auto"><table class="table">
     <thead><tr><th>#</th><th>Player</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead>
     <tbody>${rows.map((r, i) => html`<tr class="${r.userId === uid ? 'me' : ''} ${i < paid ? 'prize' : ''}">
-      <td class="pos">${i + 1}</td><td><div class="row" style="gap:8px">${avatar(r.username, r.avatarUrl, "sm")}<div style="min-width:0"><div class="row" style="gap:6px"><span class="ellipsis" style="max-width:120px">${r.userId === uid ? "You" : r.username}</span>${tierBadge(r.tier)}</div><div class="tiny faint">${r.gamertag}</div></div></div></td>
+      <td class="pos">${i + 1}</td><td><div class="row" style="gap:8px">${dotAvatar(r.userId, r.username, r.avatarUrl, "sm")}<div style="min-width:0"><div class="row" style="gap:6px"><span class="ellipsis" style="max-width:120px">${r.userId === uid ? "You" : r.username}</span>${tierBadge(r.tier)}</div><div class="tiny faint">${r.gamertag}</div></div></div></td>
       <td>${r.played}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td><td>${r.goalsFor - r.goalsAgainst}</td><td class="pts">${r.points}</td></tr>`)}</tbody>
   </table></div><p class="tiny faint" style="margin-top:8px">Green positions win prizes.</p>`;
 }
@@ -382,7 +388,7 @@ function ffaTable(t, rows, uid) {
   const list = done ? [...rows].sort((a, b) => (a.position ?? 99) - (b.position ?? 99)) : rows;
   return html`<div class="list">${list.map((r, i) => html`<div class="list-row ${r.userId === uid ? 'me' : ''}">
     <div class="pos num" style="width:22px;text-align:center;font-weight:700">${done ? (r.position === 1 ? ic('crown') : r.position) : i + 1}</div>
-    ${avatar(r.username, r.avatarUrl, 'sm')}
+    ${dotAvatar(r.userId, r.username, r.avatarUrl, 'sm')}
     <div class="grow" style="min-width:0"><div class="row" style="gap:6px"><span class="ellipsis">${r.userId === uid ? 'You' : r.username}</span>${tierBadge(r.tier)}</div><div class="tiny faint ellipsis">${r.gamertag}</div></div>
     ${r.score != null ? html`<b class="num ${r.position === 1 ? 'brand-text' : ''}">${r.score} <span class="tiny faint">${label}</span></b>` : ''}</div>`)}</div>
     ${done ? '' : html`<p class="tiny faint" style="margin-top:8px">Scores appear when the host enters the result.</p>`}`;

@@ -114,6 +114,7 @@ func main() {
 	routes.SetupLobbyRoutes(api, hub)
 	routes.SetupTeamRoutes(api)
 	routes.SetupClipRoutes(api)
+	routes.SetupSocialRoutes(api)
 	routes.SetupSponsorRoutes(api)
 	routes.SetupTournamentRoutes(api)
 	routes.SetupMembershipRoutes(api)

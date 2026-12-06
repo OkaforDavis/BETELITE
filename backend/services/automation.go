@@ -65,6 +65,7 @@ func runAutomation(hub *ws.Hub, cfg AutomationConfig) {
 	remindFFACups(ctx)
 	weeklyClipWinner(ctx)
 	purgeOldClips(ctx)
+	purgeOldSocial(ctx)
 }
 
 func idsFrom(ctx context.Context, sql string, args ...any) []string {
