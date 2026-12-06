@@ -1,0 +1,6 @@
+{
+  "versionCode": 1,
+  "versionName": "1.0.0",
+  "sizeMB": 0.9,
+  "notes": "First version of the CrestArena app: loud match alerts with our own sound, every chat message, and Google sign-in."
+}
