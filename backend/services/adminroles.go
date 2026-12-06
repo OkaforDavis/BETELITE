@@ -23,11 +23,12 @@ const (
 	PermSupport     = "support"     // player complaints
 	PermUsers       = "users"       // see players, remove photos
 	PermMoney       = "money"       // revenue, wallets, refunds, currency changes, any withdrawal size
+	PermClips       = "clips"       // review, feature and reward gameplay clips
 	PermAdmins      = "admins"      // owner only
 )
 
 // AdminPermList is every power an admin can be given, in display order.
-var AdminPermList = []string{PermCups, PermDisputes, PermWithdrawals, PermSupport, PermUsers, PermMoney}
+var AdminPermList = []string{PermCups, PermDisputes, PermWithdrawals, PermSupport, PermUsers, PermClips, PermMoney}
 
 // AdminWithdrawalLimit is the largest withdrawal (minor units) an admin
 // without the money power can approve or mark paid.
@@ -152,7 +153,7 @@ func RemoveAdmin(ctx context.Context, ownerID, uid string) error {
 
 var permNames = map[string]string{
 	PermCups: "cups", PermDisputes: "disputes", PermWithdrawals: "withdrawals",
-	PermSupport: "complaints", PermUsers: "players", PermMoney: "money and wallets",
+	PermSupport: "complaints", PermUsers: "players", PermClips: "clips", PermMoney: "money and wallets",
 }
 
 func PermsText(perms []string) string {

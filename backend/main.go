@@ -38,7 +38,7 @@ func main() {
 	}
 
 	app := fiber.New(fiber.Config{
-		BodyLimit:               10 * 1024 * 1024,
+		BodyLimit:               26 * 1024 * 1024,          // clips are up to 25 MB
 		ProxyHeader:             fiber.HeaderXForwardedFor, // Render sits behind a proxy
 		EnableIPValidation:      true,
 		EnableTrustedProxyCheck: false,
@@ -113,6 +113,7 @@ func main() {
 	routes.SetupMatchRoutes(api)
 	routes.SetupLobbyRoutes(api, hub)
 	routes.SetupTeamRoutes(api)
+	routes.SetupClipRoutes(api)
 	routes.SetupSponsorRoutes(api)
 	routes.SetupTournamentRoutes(api)
 	routes.SetupMembershipRoutes(api)

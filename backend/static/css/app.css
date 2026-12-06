@@ -810,3 +810,26 @@ html { overflow-x: hidden; }
 .app-banner.danger { background: var(--danger-soft); } .app-banner.danger svg { color: var(--danger); }
 .app-banner a { color: var(--brand); font-weight: 700; }
 .h2 .live-dot { display: inline-block; vertical-align: middle; margin-right: 4px; }
+
+/* ── Clips ───────────────────────────────────────────────────── */
+.clips { display: grid; gap: 14px; }
+@media (min-width: 760px) { .clips { grid-template-columns: 1fr 1fr; } }
+.clip { border-radius: var(--r-lg); overflow: hidden; background: var(--surface); border: 1px solid var(--line); }
+.clip-media { position: relative; aspect-ratio: 16/9; background: #000; cursor: pointer; display: grid; place-items: center; overflow: hidden; border-radius: inherit; }
+.card .clip-media { border-radius: var(--r); }
+.clip-media img, .clip-media video { width: 100%; height: 100%; object-fit: contain; display: block; max-width: none; }
+.clip-media img { object-fit: cover; }
+.clip-media.loading::after { content: ''; position: absolute; inset: 0; background: rgba(0,0,0,.4); }
+.clip-noposter svg { width: 42px; height: 42px; color: var(--text-3); }
+.clip-play { position: absolute; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.55); border: 2px solid rgba(255,255,255,.7); }
+.clip-play svg { width: 28px; height: 28px; color: #fff; margin-left: 3px; }
+.clip-len { position: absolute; right: 8px; bottom: 8px; font: 700 12px/1 var(--font); padding: 4px 7px; border-radius: 6px; background: rgba(0,0,0,.65); color: #fff; }
+.clip-badge { position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 4px; font: 800 11px/1 var(--font); letter-spacing: .04em; text-transform: uppercase; padding: 6px 9px; border-radius: var(--r-pill); background: var(--gold); color: #1a1300; }
+.clip-badge svg { width: 13px; height: 13px; }
+.clip-body { padding: 12px 14px 14px; }
+.clip-like { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; padding: 7px 11px; border-radius: var(--r-pill); background: var(--surface-3); font: 700 13px/1 var(--font); flex: none; }
+.clip-like svg { width: 16px; height: 16px; }
+.clip-like.on { background: var(--brand-soft); color: var(--brand); }
+.clip-like:disabled { opacity: .6; cursor: default; }
+.clip-promo { display: flex; align-items: center; gap: 12px; }
+.clip-media img.clip-gameart { filter: brightness(.55) saturate(.9); }

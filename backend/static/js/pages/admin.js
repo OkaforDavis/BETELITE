@@ -1,4 +1,4 @@
-import { get, post, del, upload } from '../api.js';
+import { get, post, del, upload, api } from '../api.js';
 import { store, gameName, can } from '../store.js';
 import { html, ic, avatar, money, timeAgo, empty, skeleton, sheet, sheetHead, busy, toast, confirmSheet, statusBadge, scoreLine } from '../ui.js';
 import { sk } from '../skeletons.js';
@@ -9,7 +9,7 @@ import { settingsPicker, bindSettingsPicker, hasSettings } from '../roomsettings
 
 // Each tab needs one admin power ('' = any admin). "admins" is the owner only.
 const TABS = [['overview', 'Overview', ''], ['online', 'Online', 'users'], ['review', 'Review', 'disputes'], ['withdrawals', 'Withdrawals', 'withdrawals'], ['tournaments', 'Tournaments', 'cups'],
-  ['sponsors', 'Sponsors', 'cups'], ['support', 'Support', 'support'], ['money', 'Money', 'money'], ['users', 'Users', 'users'], ['ocr', 'OCR test', 'disputes'], ['switches', 'Switches', 'admins'], ['admins', 'Admins', 'admins']];
+  ['sponsors', 'Sponsors', 'cups'], ['support', 'Support', 'support'], ['money', 'Money', 'money'], ['users', 'Users', 'users'], ['clips', 'Clips', 'clips'], ['ocr', 'OCR test', 'disputes'], ['switches', 'Switches', 'admins'], ['admins', 'Admins', 'admins']];
 
 export default async function admin(view, { query }) {
   if (!store.get().profile?.isAdmin) {
@@ -29,7 +29,7 @@ export default async function admin(view, { query }) {
   async function draw() {
     view.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     body.innerHTML = String(sk.adminRows());
-    try { await ({ overview, review, withdrawals, tournaments, sponsors: adminSponsors, support, money: moneyTab, users, ocr, admins: adminsTab, online: onlineTab, switches: switchesTab })[tab](body, draw); }
+    try { await ({ overview, review, withdrawals, tournaments, sponsors: adminSponsors, support, money: moneyTab, users, ocr, admins: adminsTab, online: onlineTab, switches: switchesTab, clips: clipsTab })[tab](body, draw); }
     catch (e) { body.innerHTML = String(empty('alert', 'Could not load', e.message)); }
   }
   await draw();
@@ -465,6 +465,7 @@ const PERM_INFO = {
   withdrawals: ['Withdrawals', 'Approve, reject and mark paid (up to the limit below)'],
   support: ['Complaints', 'Read and answer player complaints'],
   users: ['Players', 'See players and remove offensive photos'],
+  clips: ['Clips', 'Review, feature and reward gameplay clips'],
   money: ['Money', 'Revenue, wallet changes, refunds and withdrawals of any size'],
 };
 const ACTIONS = { admin_set: 'set admin powers', admin_removed: 'removed admin', withdrawal_approved: 'approved withdrawal', withdrawal_rejected: 'rejected withdrawal',
@@ -612,4 +613,46 @@ async function manageCup(t, redraw) {
       }));
     },
   });
+}
+
+// ── Clips review ───────────────────────────────────────────────────
+let clipStatus = 'pending';
+async function clipsTab(body, redraw) {
+  const { clips, reward } = await get('/admin/clips?status=' + clipStatus);
+  body.innerHTML = String(html`<div class="chips" style="margin-bottom:12px">${[['pending', 'Waiting'], ['approved', 'In the feed']].map(([k, l]) => html`<button class="chip ${k === clipStatus ? 'active' : ''}" data-cs="${k}">${l}</button>`)}</div>
+    <p class="small muted" style="margin-bottom:12px">Reward pays ${money(reward.NGN, 'NGN')} / ${money(reward.GHS, 'GHS')} (max 3 per player a week). The most-liked clip each week is paid automatically on Monday.</p>
+    ${clips.length ? html`<div class="stack">${clips.map((c) => html`<div class="card">
+      <div class="clip-media" data-aplay="${c.id}">${c.hasPoster ? html`<img data-apost="${c.id}" alt="">` : html`<img class="clip-gameart" src="/games/${c.game}.webp" alt="">`}<span class="clip-play">${ic('chevronRight')}</span><span class="clip-len">0:${String(c.seconds).padStart(2, '0')}</span></div>
+      <div class="h3" style="margin-top:10px">${c.title}</div>
+      <div class="small muted"><a href="/admin/users/${c.userId}">${c.username}</a> · ${gameName(c.game)} · ${timeAgo(c.createdAt)} · ${c.likes} likes${c.rewarded ? ` · rewarded ${money(c.rewarded, c.currency)}` : ''}</div>
+      <div class="grid-2" style="margin-top:12px">${c.status === 'pending'
+        ? html`<button class="btn danger sm" data-cr="${c.id}">Reject</button><button class="btn primary sm" data-ca="${c.id}">Approve</button>`
+        : html`<button class="btn secondary sm" data-cf="${c.id}" data-on="${c.featured ? '' : 1}">${c.featured ? 'Unfeature' : 'Feature'}</button>
+          <button class="btn primary sm" data-cw="${c.id}" ${c.rewarded ? 'disabled' : ''}>${ic('trophy')} ${c.rewarded ? 'Rewarded' : 'Reward'}</button>`}</div>
+    </div>`)}</div>` : html`<div class="card flat">${empty('tv', 'Nothing here', clipStatus === 'pending' ? 'New clips to review appear here.' : 'Approved clips appear here.')}</div>`}`);
+  body.querySelectorAll('[data-cs]').forEach((b) => (b.onclick = () => { clipStatus = b.dataset.cs; redraw(); }));
+  body.querySelectorAll('[data-apost]').forEach(async (img) => {
+    const res = await api('GET', `/clips/${img.dataset.apost}/poster`, undefined, { raw: true, quiet: true }).catch(() => null);
+    if (res?.ok) img.src = URL.createObjectURL(await res.blob());
+  });
+  body.querySelectorAll('[data-aplay]').forEach((m) => (m.onclick = async () => {
+    if (m.querySelector('video')) return;
+    const res = await api('GET', `/clips/${m.dataset.aplay}/video`, undefined, { raw: true }).catch(() => null);
+    if (!res?.ok) return toast("Couldn't load the clip", 'err');
+    m.innerHTML = `<video src="${URL.createObjectURL(await res.blob())}" controls autoplay playsinline></video>`;
+  }));
+  const review = (id, action, reason) => post(`/admin/clips/${id}/review`, { action, reason });
+  body.querySelectorAll('[data-ca]').forEach((b) => (b.onclick = () => busy(b, async () => { await review(b.dataset.ca, 'approve'); toast('Approved'); redraw(); })));
+  body.querySelectorAll('[data-cf]').forEach((b) => (b.onclick = () => busy(b, async () => { await review(b.dataset.cf, b.dataset.on ? 'feature' : 'unfeature'); redraw(); })));
+  body.querySelectorAll('[data-cw]').forEach((b) => (b.onclick = async () => {
+    if (await confirmSheet({ title: 'Reward this clip?', message: `Pays ${money(reward.NGN, 'NGN')} / ${money(reward.GHS, 'GHS')} to the player's wallet.`, confirm: 'Reward' }))
+      busy(b, async () => { await post(`/admin/clips/${b.dataset.cw}/reward`); toast('Rewarded'); redraw(); });
+  }));
+  body.querySelectorAll('[data-cr]').forEach((b) => (b.onclick = () => {
+    sheet(String(html`${sheetHead('Reject clip', 'The player sees the reason')}<form id="crf"><label class="field"><span class="label">Reason</span><input class="input" name="reason" maxlength="200" required placeholder="e.g. Not your own gameplay"></label>
+      <div class="sheet-actions"><button class="btn danger block">Reject</button></div></form>`), {
+      label: 'Reject clip',
+      onMount(root, close) { root.querySelector('#crf').onsubmit = (e) => { e.preventDefault(); busy(e.target.querySelector('button'), async () => { await review(b.dataset.cr, 'reject', new FormData(e.target).get('reason')); close(); redraw(); }); }; },
+    });
+  }));
 }

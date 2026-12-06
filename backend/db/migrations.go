@@ -513,6 +513,42 @@ var migrations = []string{
 		updated_by TEXT,
 		updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 	);`,
+
+	// 26: gameplay clips (video kept separately so lists stay light), likes,
+	// rewards and the weekly winner. Owners keep admin roles: the owner row
+	// gets the new "clips" power on next sign-in.
+	`CREATE TABLE IF NOT EXISTS clips (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		game TEXT NOT NULL,
+		title TEXT NOT NULL,
+		seconds INT NOT NULL DEFAULT 0,
+		content_type TEXT NOT NULL,
+		size_bytes INT NOT NULL DEFAULT 0,
+		poster BYTEA,
+		status TEXT NOT NULL DEFAULT 'pending',
+		reason TEXT,
+		featured BOOLEAN NOT NULL DEFAULT FALSE,
+		rewarded BIGINT NOT NULL DEFAULT 0,
+		rewarded_at TIMESTAMPTZ,
+		week_win TIMESTAMPTZ,
+		reviewed_by TEXT,
+		reviewed_at TIMESTAMPTZ,
+		media_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	);
+	CREATE INDEX IF NOT EXISTS idx_clips_status ON clips (status, created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_clips_user ON clips (user_id, created_at DESC);
+	CREATE TABLE IF NOT EXISTS clip_media (
+		clip_id TEXT PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE,
+		data BYTEA NOT NULL
+	);
+	CREATE TABLE IF NOT EXISTS clip_likes (
+		clip_id TEXT NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		PRIMARY KEY (clip_id, user_id)
+	);`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.
