@@ -18,6 +18,8 @@ export const GAMES = {
     modes: ['1v1 TDM', '2v2 · 4v4', 'Battle Royale rooms', 'Cups'], video: { list: 'UUKuBf7CRNf4OYoDyTtAL5fg' } },
   mlbb: { name: 'Mobile Legends: Bang Bang', short: 'MLBB', genre: 'MOBA', publisher: 'Moonton', color: '#3aa0ff',
     modes: ['1v1 duel', '5v5', 'Leagues', 'Cups'], video: { list: 'UUqmld-BIYME2i_ooRTo1EOg' } },
+  blood_strike: { name: 'Blood Strike', short: 'Blood Strike', genre: 'Shooter', publisher: 'NetEase Games', color: '#e5232e',
+    modes: ['1v1 Squad Fight', '2v2 · 4v4', 'Battle Royale rooms', 'Cups'], video: { list: 'UUYUfSnqcySlA8BIx0SN-aBA' } },
 };
 
 // Cup formats in each game's own words: [id, label, hint]. Must match the
@@ -46,6 +48,11 @@ const CUP_FORMATS = {
     ['league', 'League', 'Everyone plays everyone once, like MPL: a win is 1 point. Top of the table wins. Best for small groups.'],
     ['swiss', 'Swiss rounds', 'Everyone plays every round against players with the same record. Most wins takes the cup.'],
   ],
+  blood_strike: [
+    ['knockout', 'Bracket', "Head-to-head in Squad Fight or Weapon Master (1v1, 2v2 or 4v4). Lose once and you're out. The semi-final losers play for 3rd."],
+    ['swiss', 'Swiss rounds', 'Everyone plays every round against players with the same record. Most wins takes the cup.'],
+    ['ffa', 'Battle Royale', 'Everyone drops into one custom room (up to 20). You post the Room ID at start time, then enter each player\'s points (kills + placement). Most points wins.'],
+  ],
   free_fire: [
     ['knockout', 'Bracket', "Head-to-head in Lone Wolf or Clash Squad. Lose once and you're out. The semi-final losers play for 3rd."],
     ['swiss', 'Swiss rounds', 'Everyone plays every round against players with the same record. Most wins takes the cup.'],
@@ -56,11 +63,11 @@ const DEFAULT_LABELS = { knockout: 'Knockout', league: 'League', swiss: 'Points'
 export const cupFormats = (game) => CUP_FORMATS[game] || FOOTBALL_FORMATS;
 export const formatLabel = (game, format) => (CUP_FORMATS[game] || []).find((f) => f[0] === format)?.[1] || DEFAULT_LABELS[format] || 'Cup';
 // Player counts a Free-for-All room of this game can take.
-export const ffaSizes = (game) => (game === 'free_fire' || game === 'pubg' ? [4, 6, 8, 10, 12, 16, 20] : [2, 3, 4, 5, 6, 7, 8]);
-export const ORDER = ['fc_mobile', 'efootball', 'dls', 'codm', 'free_fire', 'pubg', 'mlbb'];
+export const ffaSizes = (game) => (['free_fire', 'pubg', 'blood_strike'].includes(game) ? [4, 6, 8, 10, 12, 16, 20] : [2, 3, 4, 5, 6, 7, 8]);
+export const ORDER = ['fc_mobile', 'efootball', 'dls', 'codm', 'free_fire', 'pubg', 'mlbb', 'blood_strike'];
 export const gameIcon = (id) => (GAMES[id] ? `/games/${id}-icon.webp` : '');
 export const gameArt = (id) => (GAMES[id] ? `/games/${id}.webp` : '');
-export const PUBLISHER_NOTE = 'Game names, logos and images belong to EA, Konami, First Touch Games, Activision, Garena, KRAFTON, Tencent and Moonton. CrestArena is not affiliated with them.';
+export const PUBLISHER_NOTE = 'Game names, logos and images belong to EA, Konami, First Touch Games, Activision, Garena, KRAFTON, Tencent, Moonton and NetEase. CrestArena is not affiliated with them.';
 
 // Big themed card (landing page).
 export function gameCard(id) {

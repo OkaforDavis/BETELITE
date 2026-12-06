@@ -1,4 +1,4 @@
-// Room settings for games that have them (CODM, Free Fire, PUBG, MLBB):
+// Room settings for games that have them (CODM, Free Fire, PUBG, MLBB, Blood Strike):
 // mode, map, score and time limit, loadout rules.
 //  - settingsBox(): one-line summary with a "See all settings" fold, for
 //    cups, challenges and matches. Keeps pages short.

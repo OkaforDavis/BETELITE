@@ -80,7 +80,7 @@ var codmSettings = &SettingsSpec{
 var ffSettings = &SettingsSpec{
 	Modes: []ModePreset{
 		{ID: "lone_wolf", Name: "Lone Wolf", ScoreLabel: "rounds", Score: 4, MaxScore: 7, Sizes: []string{"1v1", "2v2"},
-			Tip: "Duel mode in a custom room. Short rounds, first to the round limit wins."},
+			Tip: "Duel mode (if your game lists it in Custom; otherwise use Clash Squad 1v1). Short rounds, first to the round limit wins."},
 		{ID: "clash_squad", Name: "Clash Squad", ScoreLabel: "rounds", Score: 4, MaxScore: 7, Sizes: []string{"1v1", "2v2", "4v4"},
 			Tip: "Buy your weapons each round. No respawns. First to the round limit wins (4 = best of 7)."},
 		{ID: "br", Name: "Battle Royale", ScoreLabel: "points", Open: true, Sizes: []string{"ffa"},
@@ -131,6 +131,25 @@ var mlbbSettings = &SettingsSpec{
 	},
 }
 
+// Blood Strike custom-room settings.
+var bloodStrikeSettings = &SettingsSpec{
+	Modes: []ModePreset{
+		{ID: "squad_fight", Name: "Squad Fight", ScoreLabel: "rounds", Score: 4, MaxScore: 7, Sizes: []string{"1v1", "2v2", "4v4"},
+			Tip: "No respawns: wipe out the other side to win a round. First to the round limit wins (normal Squad Fight is first to 4)."},
+		{ID: "weapon_master", Name: "Weapon Master", ScoreLabel: "kills", Score: 20, MaxScore: 60, Time: 10, Sizes: []string{"1v1", "2v2", "4v4"},
+			Tip: "Fast respawn fights on a small map. First to the kill limit wins; if time runs out, the most kills wins."},
+		{ID: "br", Name: "Battle Royale", ScoreLabel: "points", Open: true, Sizes: []string{"ffa"},
+			Tip: "Everyone drops into one custom room. Points = kills + placement (1st +10, 2nd +6, 3rd +4). The host adds them up from the result screen; most points wins."},
+	},
+	Maps: []string{MapHostPicks, MapRandom, "Logical Center", "Tactical Shooting Range", "Deserted Valley"},
+	Rules: []RuleOption{
+		{"no_skills", "Striker skills off"},
+		{"no_snipers", "No snipers"},
+		{"no_shotguns", "No shotguns"},
+		{"no_grenades", "No grenades"},
+	},
+}
+
 // SettingsFor returns the settings spec of a game (nil when the game has no
 // room settings to pick).
 func SettingsFor(game string) *SettingsSpec {
@@ -143,6 +162,8 @@ func SettingsFor(game string) *SettingsSpec {
 		return pubgSettings
 	case "mlbb":
 		return mlbbSettings
+	case "blood_strike":
+		return bloodStrikeSettings
 	}
 	return nil
 }

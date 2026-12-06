@@ -135,10 +135,10 @@ Reject: matches vs COM/AI, Tour/Campaign events vs AI, pause menus, highlights, 
 			Mode: "shared", CodeLabel: "Friend Match code",
 			HostSteps: []string{
 				"Copy the code below. It's the same for both of you.",
-				"Open DLS and go to Friend Match.",
+				"Open DLS and go to Dream League Live → Friend Match.",
 				"Type the code and tap OK. When you both have, the game connects you.",
 			},
-			Warning: "Friend Match unlocks after 6 Career matches. Play those first if you haven't.",
+			Warning: "Friend Match (in the Dream League Live tab) unlocks after your first few Career matches (3 to 6, depending on the game version). Play those first if you haven't.",
 		},
 		ocrHints: `Dream League Soccer. Valid: Online / Friendly match against another human, on the full-time result screen showing both club names and the final score.
 Reject: Career / Season / Cup matches vs AI, pause menus, replays, and screens without both club names.`,
@@ -191,7 +191,7 @@ Reject: Battle Royale results or placements, matches vs bots/AI or training, in-
 			Mode: "host", Host: "either", CodeLabel: "Room ID", Password: true,
 			HostSteps: []string{
 				"Creating a room needs a Custom Room Card. If you have one, you host.",
-				"Open Free Fire and go to Custom → Create. Choose Lone Wolf (1v1) and set a password.",
+				"Open Free Fire, tap the mode selector (top right) → Custom → Create. Choose Clash Squad (or Lone Wolf if your game lists it), set it to 1v1 and add a password.",
 				"Type the Room ID and password below. The first player to post becomes the host.",
 				"When your opponent joins, start the match.",
 			},
@@ -249,22 +249,54 @@ Reject: Classic / Battle Royale placement screens ("WINNER WINNER CHICKEN DINNER
 		Formats:      mobaFormats,
 		TeamSizes:    []int{5},
 		Room: RoomSpec{
-			Mode: "host", Host: "home", CodeLabel: "Your MLBB ID (Zone ID)",
+			Mode: "host", Host: "home", CodeLabel: "Room ID", Password: true,
 			HostSteps: []string{
-				"Post your MLBB ID and Zone ID below so your opponent can add you as a friend.",
-				"Open Mobile Legends and tap Play → Custom. Create a room (Classic for a 1v1 duel or 5v5).",
-				"Put your opponent on the other team: invite them from your Friends list once they've added you.",
-				"When they join, start the match.",
+				"Open Mobile Legends and tap Custom (next to Classic and Rank) → Create Room.",
+				"Pick the mode (Classic for a 1v1 duel or 5v5, or Brawl), turn bots off and set a password.",
+				"Type the Room ID and password below. Keep the room open.",
+				"When your opponent joins on the other side, start the match.",
 			},
 			JoinSteps: []string{
-				"Wait for your opponent to post their MLBB ID here. You'll get a notification.",
-				"Open Mobile Legends, add them as a friend with that ID, and accept their Custom room invite.",
+				"Wait for your opponent to post the Room ID here. You'll get a notification.",
+				"Open Mobile Legends, tap Custom → Join Room, enter the Room ID and password.",
 			},
-			Warning: "You must be friends in the game to get the invite. Menu names can differ slightly between game versions.",
+			Warning: "Custom matches don't affect your rank. Menu names can differ slightly between game versions.",
 		},
 		ocrHints: `Mobile Legends: Bang Bang. Valid: a finished Custom match (Classic, Brawl or a 1v1 duel) between real players, on the final result screen showing VICTORY or DEFEAT and both teams' player names.
 Scoring: give the side that won (VICTORY) score 1 and the side that lost (DEFEAT) score 0, even if the losing side had more kills (destroying the base wins). There are no penalty shoot-outs: penalty_score must be null. List the side shown first (top or left) as LEFT.
 Reject: matches vs AI / bots or Practice mode, hero loading or draft screens, in-match screens, replays, and screens without both teams' names.`,
+	},
+	{
+		ID:           "blood_strike",
+		Name:         "Blood Strike",
+		Short:        "Blood Strike",
+		NameHint:     "Your Blood Strike name, exactly as it shows on the match result screen.",
+		IDHint:       "Optional. Your Blood Strike player ID (on your profile), so your opponent can add you.",
+		ResultScreen: "final result screen (Victory / Defeat scoreboard)",
+		ModeHint:     "a 1v1 Squad Fight custom room vs a real player",
+		Settings:     bloodStrikeSettings,
+		FFA:          true,
+		FFAMax:       20,
+		Formats:      shooterFormats,
+		TeamSizes:    []int{2, 4},
+		Room: RoomSpec{
+			Mode: "host", Host: "either", CodeLabel: "Room ID", Password: true,
+			HostSteps: []string{
+				"Creating a room needs a Room Card. If you have one, you host.",
+				"Open Blood Strike, pick Squad Fight in the mode list, then tap Room (bottom left) → Create.",
+				"Set it to 1v1 (or your team size), pick the map and set a password.",
+				"Type the Room ID and password below. The first player to post becomes the host.",
+				"When your opponent joins, start the match.",
+			},
+			JoinSteps: []string{
+				"Your opponent is hosting. Open Blood Strike and tap Room (bottom left).",
+				"Search the Room ID, enter the password and join.",
+			},
+			Warning: "One of you needs a Room Card to create the room. If neither of you has one, report the match before the time runs out.",
+		},
+		ocrHints: `Blood Strike (NetEase). Valid: a finished Squad Fight / Weapon Master match against another human in a custom room, on the final result screen (VICTORY or DEFEAT) showing both players' (or both teams') names and each side's final score (rounds won in Squad Fight, kills in Weapon Master).
+Scoring: "score" is each side's final score as shown on the result screen. There are no penalty shoot-outs: penalty_score must be null. List the side shown first (top or left) as LEFT.
+Reject: Battle Royale placement screens (rank #N), matches vs bots or training, in-match HUD screens, kill-cams, lobby screens, and screens without both names.`,
 	},
 }
 
