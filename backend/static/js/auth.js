@@ -1,6 +1,7 @@
 // Firebase is used for sign-in only. Money and profile live in the Go API.
 import { html, ic, $, busy, toast, passwordInput, bindPasswordToggles } from './ui.js';
 import { pendingInvite, setPendingInvite } from './invite.js';
+import { inApp, nativeInfo, appGoogleSignIn, appSignOut } from './native.js';
 
 // The server stamps FIREBASE_AUTH_DOMAIN into index.html. Serving the sign-in
 // pages from our own domain keeps Google sign-in working in browsers that block
@@ -9,7 +10,7 @@ const stampedAuthDomain = document.querySelector('meta[name=crest-auth-domain]')
 const authDomain = stampedAuthDomain && !stampedAuthDomain.startsWith('__') ? stampedAuthDomain : 'betelite-crest.firebaseapp.com';
 
 // Google blocks sign-in inside in-app browsers (WhatsApp, Instagram, Facebook, TikTok…).
-const inAppBrowser = /FBAN|FBAV|FB_IAB|Instagram|WhatsApp|Snapchat|TikTok|musical_ly|Line\/|Twitter|LinkedInApp|; wv\)/i.test(navigator.userAgent);
+const inAppBrowser = !window.CrestNative && /FBAN|FBAV|FB_IAB|Instagram|WhatsApp|Snapchat|TikTok|musical_ly|Line\/|Twitter|LinkedInApp|; wv\)/i.test(navigator.userAgent);
 const isAndroid = /android/i.test(navigator.userAgent);
 const isStandalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
@@ -33,8 +34,9 @@ export function initAuth(onUser) {
 
 export const currentUser = () => auth?.currentUser || null;
 export const getToken = async () => (auth?.currentUser ? auth.currentUser.getIdToken() : null);
-export const signOut = () => {
+export const signOut = async () => {
   if (sessionStorage.getItem('crestarena.dev')) { sessionStorage.removeItem('crestarena.dev'); location.href = '/'; return; }
+  await appSignOut(); // the Android app stops alerts for this phone
   return auth.signOut();
 };
 
@@ -147,6 +149,18 @@ export function renderAuth(root, mode = pendingInvite() ? 'signup' : 'signin', k
   root.querySelector('[data-google]').onclick = async (e) => {
     const typed = root.querySelector('[name=invite]')?.value;
     if (typed) setPendingInvite(typed);
+    // Google blocks its sign-in page inside apps, so the Android app signs in
+    // natively and hands us the Google ID token.
+    if (inApp) {
+      if (!nativeInfo().google) { showErr({ message: 'Google sign-in needs Google services on this phone. Sign in with email and password instead.' }); return; }
+      await busy(e.currentTarget, async () => {
+        try {
+          const idToken = await appGoogleSignIn();
+          await auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(idToken));
+        } catch (e2) { if (e2?.message !== 'cancelled') showErr(e2); }
+      });
+      return;
+    }
     const provider = new firebase.auth.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     await busy(e.currentTarget, async () => {

@@ -8,6 +8,7 @@ import { soundOn, setSound, matchSound } from '../alert.js';
 
 const holidaysOn = () => { try { return localStorage.getItem('crestarena.holidays') !== 'off'; } catch { return true; } };
 import { phoneGuide } from '../phoneguide.js';
+import { inApp, appRelease, appDownloadSheet, nativeInfo } from '../native.js';
 import { APP_VERSION, canInstallAgain, promptInstall, pushState, enablePush, disablePush, isIOS, onInstallable } from '../pwa.js';
 import { signOut, sendVerification, reloadVerification, hasPassword, changePassword, sendPasswordReset } from '../auth.js';
 import { refreshProfile } from '../app.js';
@@ -117,6 +118,8 @@ export default async function profilePage(view, { query }) {
       <section class="section">
         <div class="section-head"><h2 class="h2">App</h2></div>
         <div class="list">
+          <div id="get-app"></div>
+          ${inApp ? html`<div class="list-row"><div class="icon-tile brand">${ic('phone')}</div><div class="grow"><div class="h3">CrestArena app</div><div class="small muted">Version ${nativeInfo().version || '?'} · alerts by ${nativeInfo().push === 'fcm' ? 'Google delivery' : 'own connection'}</div></div></div>` : ''}
           ${canInstallAgain() ? html`<button class="list-row" id="install"><div class="icon-tile brand">${ic('phone')}</div>
             <div class="grow"><div class="h3">Install CrestArena</div><div class="small muted">${isIOS ? 'Add to your iPhone Home Screen' : 'Full-screen app with notifications'}</div></div>${ic('chevronRight', 'chev')}</button>` : ''}
           ${p.isAdmin ? html`<a class="list-row" href="/admin" style="color:inherit"><div class="icon-tile warn">${ic('shield')}</div><div class="grow h3">Admin dashboard</div>${ic('chevronRight', 'chev')}</a>` : ''}
@@ -211,6 +214,13 @@ export default async function profilePage(view, { query }) {
       });
     });
     view.querySelector('#install')?.addEventListener('click', promptInstall);
+    appRelease().then((rel) => {
+      const slot = view.querySelector('#get-app');
+      if (!rel || !slot) return;
+      slot.outerHTML = String(html`<button class="list-row" id="get-app-btn" style="width:100%;text-align:left;color:inherit"><div class="icon-tile brand">${ic('download')}</div>
+        <div class="grow"><div class="h3">Get the Android app</div><div class="small muted">Loudest alerts with our own sound, even when closed</div></div>${ic('chevronRight', 'chev')}</button>`);
+      view.querySelector('#get-app-btn').onclick = () => appDownloadSheet(rel);
+    });
     view.querySelector('#paysettings')?.addEventListener('click', async () => (await import('../paysettings.js')).paySettingsSheet());
     view.querySelector('#tours-reset').onclick = () => { resetTours(); toast('Tips are back on. Each page shows its guide again.'); navigate('/'); };
     view.querySelector('#update').onclick = async () => {

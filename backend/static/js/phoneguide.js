@@ -4,7 +4,11 @@
 // for the player's phone and sends a test notification.
 import { post } from './api.js';
 import { html, ic, sheet, sheetHead, toast } from './ui.js';
-import { isIOS, syncPushSubscription } from './pwa.js';
+import { isIOS, syncPushSubscription, pushState } from './pwa.js';
+import { inApp, nativeInfo, appRequestBattery, appNotificationSettings, appRelease, appDownloadSheet } from './native.js';
+
+// Inside the Android app the steps are about the CrestArena app, not Chrome.
+const forApp = (s) => s.replace(/Chrome\/CrestArena/g, 'CrestArena').replace(/ \(and <b>CrestArena<\/b> if you installed the app\)/g, '').replace(/Chrome/g, 'CrestArena');
 
 const BRANDS = [
   ['honor', 'Honor / Huawei', [
@@ -64,8 +68,16 @@ export const guideSeen = () => { try { return !!localStorage.getItem(seenKey); }
 export function phoneGuide() {
   let brand = guessBrand();
   try { localStorage.setItem(seenKey, '1'); } catch { /* private mode */ }
-  const steps = () => BRANDS.find((b) => b[0] === brand)[2];
+  const steps = () => BRANDS.find((b) => b[0] === brand)[2].map((s) => (inApp ? forApp(s) : s));
+  const info = inApp ? nativeInfo() : {};
   sheet(String(html`${sheetHead('Make notifications reliable', "Phones put apps to sleep to save battery. Do this once so you never miss a message or match.")}
+    ${inApp ? html`<div class="card flat" style="margin-bottom:12px">
+        <div class="h3 row" style="gap:8px">${ic('phone')} CrestArena app</div>
+        <div class="grid-2" style="margin-top:10px">
+          <button class="btn ${info.battery ? 'secondary' : 'primary'} sm" type="button" id="pg-batt">${info.battery ? ic('check') : ''} ${info.battery ? 'Runs in background' : 'Allow background'}</button>
+          <button class="btn secondary sm" type="button" id="pg-notif">Notification settings</button></div>
+        <p class="tiny faint" style="margin-top:8px">${info.push === 'fcm' ? 'Alerts come through Google’s delivery service, even when the app is closed.' : 'This phone has no Google services, so CrestArena keeps its own connection open (you’ll see a small "alerts are on" notice).'}</p></div>`
+      : html`<div id="pg-app"></div>`}
     <div class="chips" id="pg-brands">${BRANDS.map(([id, name]) => html`<button class="chip ${id === brand ? 'active' : ''}" type="button" data-brand="${id}">${name}</button>`)}</div>
     <ol class="guide-steps" id="pg-steps"></ol>
     <p class="tiny faint">Menu names can differ slightly between phone models. If the phone is switched off, notifications arrive as soon as it's back on.</p>
@@ -74,6 +86,15 @@ export function phoneGuide() {
     label: 'Make notifications reliable',
     onMount(root) {
       const drawSteps = () => { root.querySelector('#pg-steps').innerHTML = steps().map((s) => `<li>${s}</li>`).join(''); };
+      root.querySelector('#pg-batt')?.addEventListener('click', () => appRequestBattery());
+      root.querySelector('#pg-notif')?.addEventListener('click', () => appNotificationSettings());
+      // Android browsers: offer the app (once it's published).
+      appRelease().then((rel) => {
+        const slot = root.querySelector('#pg-app');
+        if (!rel || !slot) return;
+        slot.innerHTML = String(html`<div class="notice brand" style="margin-bottom:12px">${ic('bellRing')}<div class="small"><b>Loudest alerts: get the CrestArena app.</b> Our own sound, even when it's closed. <button class="link" type="button" id="pg-get">Get it</button></div></div>`);
+        slot.querySelector('#pg-get').onclick = () => appDownloadSheet(rel);
+      });
       drawSteps();
       root.querySelectorAll('[data-brand]').forEach((b) => (b.onclick = () => {
         brand = b.dataset.brand;
@@ -81,7 +102,7 @@ export function phoneGuide() {
         drawSteps();
       }));
       root.querySelector('#pg-test').onclick = async (e) => {
-        if (!('Notification' in window) || Notification.permission !== 'granted') return toast('Turn on match alerts in Profile first.', 'info');
+        if (pushState() !== 'granted') return toast('Turn on match alerts in Profile first.', 'info');
         const btn = e.currentTarget; btn.disabled = true;
         setTimeout(() => { btn.disabled = false; }, 15000);
         try {

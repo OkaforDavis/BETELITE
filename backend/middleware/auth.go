@@ -50,6 +50,12 @@ func InitFirebaseAuth(ctx context.Context) error {
 
 	firebaseAuth = client
 	log.Println("[INFO] Firebase Auth initialized successfully")
+	// Same project sends the Android app's notifications (free, no Play Store).
+	if m, err := app.Messaging(ctx); err == nil {
+		services.SetFCM(m)
+	} else {
+		log.Printf("[WARN] Firebase Cloud Messaging unavailable: %v", err)
+	}
 	return nil
 }
 
