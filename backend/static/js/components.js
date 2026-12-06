@@ -1,5 +1,5 @@
 // Reusable UI blocks shared by several pages.
-import { gameIcon, gameArt } from './gamebrand.js';
+import { gameIcon, gameArt, formatLabel } from './gamebrand.js';
 import { html, ic, money, avatar, statusBadge, scoreLine, timeLeft } from './ui.js';
 import { store, gameName } from './store.js';
 
@@ -70,8 +70,8 @@ export const FORMATS = {
   ffa: ['Free for All', 'target', 'warn'],
 };
 export const formatBadge = (t) => {
-  const [label, icon, cls] = FORMATS[t.format] || FORMATS.knockout;
-  return html`<span class="badge ${cls}">${ic(icon)}${label}</span>`;
+  const [, icon, cls] = FORMATS[t.format] || FORMATS.knockout;
+  return html`<span class="badge ${cls}">${ic(icon)}${formatLabel(t.game, t.format)}</span>`;
 };
 
 // Prize amounts (1st place first) in the currency shown to this player.

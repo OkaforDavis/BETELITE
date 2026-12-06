@@ -5,6 +5,7 @@ import { sk } from '../skeletons.js';
 import { gameChips, loadEvidence, evidenceGallery, bindEvidence } from '../components.js';
 import { adminSponsors } from '../sponsors.js';
 import { gameInfo } from '../store.js';
+import { cupFormats, ffaSizes } from '../gamebrand.js';
 import { settingsPicker, bindSettingsPicker, hasSettings } from '../roomsettings.js';
 
 // Each tab needs one admin power ('' = any admin). "admins" is the owner only.
@@ -229,15 +230,14 @@ async function tournaments(body, redraw) {
       knockout: { 8: [[50], [5800]], 16: [[100], [11500]], 32: [[150], [17300]], 64: [[300], [34500]] },
       swiss: { 8: [[30, 12, 8], [3500, 1400, 900]], 16: [[60, 25, 15], [7000, 2900, 1700]], 32: [[100, 50, 30], [11500, 5800, 3500]], 64: [[150, 90, 60], [17300, 10400, 6900]] },
       league: { 8: [[30, 12, 8], [3500, 1400, 900]], 16: [[60, 25, 15], [7000, 2900, 1700]] },
-      ffa: { 8: [[150], [16000]] },
+      ffa: { 8: [[150], [16000]], 12: [[200], [23000]], 20: [[300], [34500]] },
     };
     const NAMES = { 'swiss-32': 'Top Player', 'swiss-64': 'End-of-Month Platter', 'knockout-64': 'End-of-Month Platter' };
     sheet(String(html`${sheetHead('Create tournament', 'Fixed prizes in cedis and naira, paid by CrestArena')}
       <form id="ct">
         <label class="field"><span class="label">Name</span><input class="input" name="name" required maxlength="60" placeholder="e.g. Friday Night Cup"></label>
         <div class="field"><span class="label">Game</span><div id="g">${gameChips(game)}</div></div>
-        <div class="field"><span class="label">Format</span><div class="seg" id="fmt">
-          <button type="button" data-f="knockout" class="active">Knockout</button><button type="button" data-f="swiss">Points</button><button type="button" data-f="league">League</button><button type="button" data-f="ffa" hidden>Free for All</button></div>
+        <div class="field"><span class="label">Format</span><div class="seg" id="fmt"></div>
           <p class="hint" id="fmt-hint"></p></div>
         <div id="settings-slot"></div>
         <label class="field" id="starts-field" hidden><span class="label">Start time (your local time)</span><input class="input" type="datetime-local" name="startsAt">
@@ -259,20 +259,25 @@ async function tournaments(body, redraw) {
       onMount(root, close) {
         const f = root.querySelector('#ct');
         const hint = root.querySelector('#fmt-hint');
-        const HINTS = {
-          knockout: 'Lose once and you are out. Pays up to 3 places: the semi-final losers play a 3rd-place match.',
-          swiss: 'Everyone plays every round (8 players: 3 rounds, 16: 4, 32: 5, 64: 6) against players on similar points. Top 3 by points win.',
-          league: 'Everyone plays everyone once. Best for 8 players or fewer (up to 20).',
-          ffa: 'Everyone plays in one game room (up to 8). You post the Room ID at start time, then enter the scores from the final scoreboard. Highest score wins.',
+        const EXTRA = {
+          knockout: ' Pays up to 3 places.',
+          swiss: ' Rounds: 8 players 3, 16: 4, 32: 5, 64: 6. Top 3 by points win.',
+          league: ' Up to 20 players.',
         };
+        const fmtHint = () => (cupFormats(game).find((x) => x[0] === format)?.[2] || '') + (EXTRA[format] || '');
         let readSettings = () => null;
-        const SIZE_OPTS = { ffa: [2, 3, 4, 5, 6, 7, 8], other: [4, 8, 16, 32, 64] };
         const shape = () => {
-          const ffa = format === 'ffa';
-          const ffaOk = !!gameInfo(game).ffa;
-          root.querySelector('[data-f="ffa"]').hidden = !ffaOk;
-          if (ffa && !ffaOk) { format = 'knockout'; root.querySelectorAll('[data-f]').forEach((x) => x.classList.toggle('active', x.dataset.f === format)); }
-          const sizes = format === 'ffa' ? SIZE_OPTS.ffa : SIZE_OPTS.other;
+          const fmts = cupFormats(game).filter(([id]) => id !== 'ffa' || gameInfo(game).ffa);
+          if (!fmts.some(([id]) => id === format)) format = fmts[0][0];
+          const seg = root.querySelector('#fmt');
+          seg.innerHTML = String(html`${fmts.map(([id, label]) => html`<button type="button" data-f="${id}" class="${id === format ? 'active' : ''}">${label}</button>`)}`);
+          seg.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => {
+            format = b.dataset.f;
+            shape();
+            if (format === 'league' && +f.max.value > 16) f.max.value = '8';
+            preset();
+          }));
+          const sizes = format === 'ffa' ? ffaSizes(game) : [4, 8, 16, 32, 64];
           const cur = +f.max.value;
           f.max.innerHTML = sizes.map((n) => `<option ${n === (sizes.includes(cur) ? cur : 8) ? 'selected' : ''}>${n}</option>`).join('');
           root.querySelector('#hours-field').hidden = format === 'ffa';
@@ -283,7 +288,7 @@ async function tournaments(body, redraw) {
         const preset = () => {
           const p = PRESETS[format]?.[f.max.value];
           if (p) { f.ghs.value = p[0].join(', '); f.ngn.value = p[1].join(', '); }
-          hint.textContent = HINTS[format];
+          hint.textContent = fmtHint();
           f.freeSeats.value = format === 'ffa' ? f.max.value : Math.max(1, Math.floor(+f.max.value / 4));
           if (format === 'ffa') f.early.value = 0;
           const suggested = NAMES[format + '-' + f.max.value];
@@ -292,13 +297,6 @@ async function tournaments(body, redraw) {
         };
         const bindG = () => root.querySelectorAll('[data-game]').forEach((b) => (b.onclick = () => { game = b.dataset.game; root.querySelector('#g').innerHTML = String(gameChips(game)); bindG(); shape(); preset(); }));
         bindG();
-        root.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => {
-          format = b.dataset.f;
-          root.querySelectorAll('[data-f]').forEach((x) => x.classList.toggle('active', x === b));
-          shape();
-          if (format === 'league' && +f.max.value > 16) f.max.value = '8';
-          preset();
-        }));
         f.max.onchange = preset;
         shape();
         preset();

@@ -286,7 +286,7 @@ function overview(t) {
                 <li class="ok">${ic('check')}<span>Ties are split by goal difference, then goals scored.</span></li>`,
     ffa: html`<li class="ok">${ic('check')}<span>Everyone plays at the same time in <b>one game room</b> (up to ${t.maxPlayers} players).</span></li>
               <li class="ok">${ic('check')}<span>At start time the host posts the <b>Room ID and password</b> here. You get a loud alert: join straight away.</span></li>
-              <li class="ok">${ic('check')}<span>${t.settings ? `First to ${t.settings.scoreLimit} wins. If time runs out, the highest score wins.` : 'The highest score wins.'} A tie for 1st is settled by a 1v1 tiebreak.</span></li>
+              <li class="ok">${ic('check')}<span>${t.settings?.scoreLimit ? `First to ${t.settings.scoreLimit} wins. If time runs out, the highest score wins.` : 'The highest score wins.'} A tie for 1st is settled by a 1v1 tiebreak.</span></li>
               <li class="ok">${ic('check')}<span>The host uploads the final scoreboard, which every player can see. Problems? Report them from the cup page within 24 hours.</span></li>`,
     knockout: gameInfo(t.game).football === false
       ? html`<li class="ok">${ic('check')}<span>Lose once and you're out. Every match needs a winner: play a deciding round if it's level.</span></li>`

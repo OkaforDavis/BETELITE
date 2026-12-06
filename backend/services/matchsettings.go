@@ -29,6 +29,8 @@ type ModePreset struct {
 	Time       int      `json:"time"`  // default minutes (0 = round-based)
 	Sizes      []string `json:"sizes"` // "1v1", "2v2", "3v3", "5v5", "ffa"
 	Tip        string   `json:"tip,omitempty"`
+	// Open: no score to reach; the highest score at the end wins (Battle Royale).
+	Open bool `json:"open,omitempty"`
 }
 
 type RuleOption struct {
@@ -74,11 +76,34 @@ var codmSettings = &SettingsSpec{
 	},
 }
 
+// Free Fire custom-room settings.
+var ffSettings = &SettingsSpec{
+	Modes: []ModePreset{
+		{ID: "lone_wolf", Name: "Lone Wolf", ScoreLabel: "rounds", Score: 4, MaxScore: 7, Sizes: []string{"1v1", "2v2"},
+			Tip: "Duel mode in a custom room. Short rounds, first to the round limit wins."},
+		{ID: "clash_squad", Name: "Clash Squad", ScoreLabel: "rounds", Score: 4, MaxScore: 7, Sizes: []string{"1v1", "2v2", "4v4"},
+			Tip: "Buy your weapons each round. No respawns. First to the round limit wins (4 = best of 7)."},
+		{ID: "br", Name: "Battle Royale", ScoreLabel: "points", Open: true, Sizes: []string{"ffa"},
+			Tip: "Everyone drops into one custom room. Points = kills + placement (Booyah +10, 2nd +6, 3rd +4). The host adds them up from the result screen; most points wins."},
+	},
+	Maps: []string{MapHostPicks, MapRandom, "Bermuda", "Bermuda Remastered", "Purgatory", "Kalahari", "Alpine", "NeXTerra", "Solara"},
+	Rules: []RuleOption{
+		{"no_skills", "Character skills off"},
+		{"no_gun_attr", "Gun attributes off"},
+		{"no_loadout", "Loadouts off"},
+		{"no_grenades", "No grenades"},
+		{"no_snipers", "No snipers"},
+	},
+}
+
 // SettingsFor returns the settings spec of a game (nil when the game has no
 // room settings to pick).
 func SettingsFor(game string) *SettingsSpec {
-	if game == "codm" {
+	switch game {
+	case "codm":
 		return codmSettings
+	case "free_fire":
+		return ffSettings
 	}
 	return nil
 }
@@ -114,7 +139,9 @@ func CleanSettings(game string, in *MatchSettings, size string) (*MatchSettings,
 	if out.ScoreLimit == 0 {
 		out.ScoreLimit = m.Score
 	}
-	if out.ScoreLimit < 1 || out.ScoreLimit > m.MaxScore {
+	if m.Open {
+		out.ScoreLimit = 0
+	} else if out.ScoreLimit < 1 || out.ScoreLimit > m.MaxScore {
 		return nil, userErr(400, "The %s limit for %s must be between 1 and %d", strings.TrimSuffix(m.ScoreLabel, "s"), m.Name, m.MaxScore)
 	}
 	if m.Time == 0 {
@@ -157,7 +184,11 @@ func SettingsSummary(game string, s *MatchSettings) string {
 	if m == nil {
 		return ""
 	}
-	parts := []string{m.Name, fmt.Sprintf("First to %d %s", s.ScoreLimit, m.ScoreLabel)}
+	goal := fmt.Sprintf("First to %d %s", s.ScoreLimit, m.ScoreLabel)
+	if m.Open {
+		goal = "Most " + m.ScoreLabel + " wins"
+	}
+	parts := []string{m.Name, goal}
 	if s.TimeLimit > 0 {
 		parts = append(parts, fmt.Sprintf("%d min", s.TimeLimit))
 	}

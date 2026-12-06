@@ -1,5 +1,5 @@
-// Room settings for games that have them (Call of Duty: Mobile): mode, map,
-// score and time limit, loadout rules.
+// Room settings for games that have them (Call of Duty: Mobile, Free Fire):
+// mode, map, score and time limit, loadout rules.
 //  - settingsBox(): one-line summary with a "See all settings" fold, for
 //    cups, challenges and matches. Keeps pages short.
 //  - settingsPicker() + readSettings(): the form group used when posting a
@@ -11,11 +11,13 @@ const specOf = (game) => gameInfo(game)?.settings || null;
 export const hasSettings = (game) => !!specOf(game);
 
 function modeOf(spec, id) { return spec?.modes.find((m) => m.id === id); }
+// What it takes to win, e.g. "First to 50 kills" or (Battle Royale) "Most points wins".
+const goal = (m, s) => (m.open ? `Most ${m.scoreLabel} wins` : `First to ${s.scoreLimit} ${m.scoreLabel}`);
 
 export function summaryText(game, s) {
   const spec = specOf(game); const m = modeOf(spec, s?.mode);
   if (!m) return '';
-  const parts = [m.name, `First to ${s.scoreLimit} ${m.scoreLabel}`];
+  const parts = [m.name, goal(m, s)];
   if (s.timeLimit) parts.push(`${s.timeLimit} min`);
   if (s.map && s.map !== 'Host picks') parts.push(s.map);
   return parts.join(' · ');
@@ -32,10 +34,10 @@ export function settingsBox(game, s, { title = 'Match settings', open = false } 
     <details ${open ? 'open' : ''}><summary class="small">${ic('chevronDown')} See all settings</summary>
       <div class="list" style="margin-top:10px">
         <div class="list-row"><div class="grow muted small">Mode</div><b class="small">${m.name}</b></div>
-        <div class="list-row"><div class="grow muted small">To win</div><b class="small">First to ${s.scoreLimit} ${m.scoreLabel}</b></div>
+        <div class="list-row"><div class="grow muted small">To win</div><b class="small">${goal(m, s)}</b></div>
         ${s.timeLimit ? html`<div class="list-row"><div class="grow muted small">Time limit</div><b class="small">${s.timeLimit} minutes (${s.timeLimit * 60} seconds)</b></div>` : ''}
         <div class="list-row"><div class="grow muted small">Map</div><b class="small">${s.map || 'Host picks'}</b></div>
-        <div class="list-row" style="align-items:flex-start"><div class="grow muted small">Loadout</div>
+        <div class="list-row" style="align-items:flex-start"><div class="grow muted small">Rules</div>
           <div style="text-align:right">${rules.length ? rules.map((r) => html`<div class="small"><b>${r}</b></div>`) : html`<b class="small">Anything allowed</b>`}</div></div>
       </div>
       ${m.tip ? html`<p class="small muted" style="margin-top:10px">${m.tip}${s.timeLimit ? ' If time runs out first, the highest score wins.' : ''}</p>` : ''}
@@ -57,17 +59,17 @@ export function settingsPicker(game, size, current) {
         <div class="chips" style="flex-wrap:wrap">${modes.map((m) => html`<button type="button" class="chip ${m.id === s.mode ? 'active' : ''}" data-mode="${m.id}">${m.name}</button>`)}</div>
         <p class="hint" id="mode-tip">${modeOf(spec, s.mode)?.tip || ''}</p></div>
       <div class="grid-2">
-        <label class="field"><span class="label" id="score-label">First to (${modeOf(spec, s.mode)?.scoreLabel})</span>
+        <label class="field" id="score-field" ${modeOf(spec, s.mode)?.open ? 'hidden' : ''}><span class="label" id="score-label">First to (${modeOf(spec, s.mode)?.scoreLabel})</span>
           <input class="input num" name="scoreLimit" type="number" min="1" max="${modeOf(spec, s.mode)?.maxScore}" value="${s.scoreLimit}"></label>
         <label class="field" style="margin-top:0" id="time-field" ${s.timeLimit ? '' : 'hidden'}><span class="label">Time limit (minutes)</span>
           <input class="input num" name="timeLimit" type="number" min="1" max="30" value="${s.timeLimit || 10}"></label></div>
       <label class="field"><span class="label">Map</span><select class="select" name="map">${spec.maps.map((mp) => html`<option ${mp === s.map ? 'selected' : ''}>${mp}</option>`)}</select></label>
-      <div class="field"><span class="label">Loadout rules</span>
+      <div class="field"><span class="label">Rules</span>
         <div class="rule-grid">${spec.rules.map((r) => html`<label class="check"><input type="checkbox" name="rule" value="${r.id}" ${(s.rules || []).includes(r.id) ? 'checked' : ''}><span>${r.label}</span></label>`)}</div></div>
     </div></details>`;
 }
 
-function defaults(m) { return { mode: m.id, scoreLimit: m.score, timeLimit: m.time, map: 'Host picks', rules: [] }; }
+function defaults(m) { return { mode: m.id, scoreLimit: m.open ? 0 : m.score, timeLimit: m.time, map: 'Host picks', rules: [] }; }
 
 // Wires the picker inside root; returns a function that reads the settings.
 export function bindSettingsPicker(root, game) {
@@ -77,7 +79,7 @@ export function bindSettingsPicker(root, game) {
   let mode = box.querySelector('[data-mode].active')?.dataset.mode;
   const read = () => ({
     mode,
-    scoreLimit: Number(box.querySelector('[name=scoreLimit]').value) || 0,
+    scoreLimit: box.querySelector('#score-field').hidden ? 0 : Number(box.querySelector('[name=scoreLimit]').value) || 0,
     timeLimit: box.querySelector('#time-field').hidden ? 0 : Number(box.querySelector('[name=timeLimit]').value) || 0,
     map: box.querySelector('[name=map]').value,
     rules: [...box.querySelectorAll('[name=rule]:checked')].map((x) => x.value),
@@ -89,7 +91,8 @@ export function bindSettingsPicker(root, game) {
     box.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('active', x === b));
     box.querySelector('#mode-tip').textContent = m.tip || '';
     box.querySelector('#score-label').textContent = `First to (${m.scoreLabel})`;
-    const score = box.querySelector('[name=scoreLimit]'); score.value = m.score; score.max = m.maxScore;
+    const score = box.querySelector('[name=scoreLimit]'); score.value = m.score || ''; score.max = m.maxScore || '';
+    box.querySelector('#score-field').hidden = !!m.open;
     box.querySelector('#time-field').hidden = !m.time;
     if (m.time) box.querySelector('[name=timeLimit]').value = m.time;
     refresh();

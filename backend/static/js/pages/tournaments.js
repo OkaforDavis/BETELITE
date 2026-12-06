@@ -4,6 +4,7 @@ import { settingsPicker, bindSettingsPicker, hasSettings } from '../roomsettings
 import { html, ic, skeleton, empty, money, sym, sheet, sheetHead, busy, toast } from '../ui.js';
 import { sk } from '../skeletons.js';
 import { tournamentCard, gameChips, hasGameProfile } from '../components.js';
+import { cupFormats, ffaSizes } from '../gamebrand.js';
 import { gameIdSheet } from '../gameid.js';
 import { needsConsent, consentGate } from '../consent.js';
 import { navigate } from '../router.js';
@@ -57,7 +58,8 @@ export default async function tournaments(view) {
     const games = store.get().games;
     let game = profile.gameProfiles[0]?.game || games[0].id;
     let format = 'knockout';
-    const SIZES = { knockout: [4, 8, 16, 32, 64], swiss: [8, 16, 32], league: [4, 6, 8], ffa: [2, 3, 4, 5, 6, 7, 8] };
+    const SIZES = { knockout: [4, 8, 16, 32, 64], swiss: [8, 16, 32], league: [4, 6, 8] };
+    const sizesFor = () => (format === 'ffa' ? ffaSizes(game) : SIZES[format]);
     const SPLITS = {
       knockout: [['Winner takes all', [100]], ['70 / 30', [70, 30]], ['60 / 25 / 15', [60, 25, 15]]],
       swiss: [['50 / 30 / 20', [50, 30, 20]], ['60 / 40', [60, 40]], ['Winner takes all', [100]]],
@@ -65,18 +67,12 @@ export default async function tournaments(view) {
       ffa: [['Winner takes all', [100]], ['70 / 30', [70, 30]], ['60 / 25 / 15', [60, 25, 15]]],
     };
     let split = 0;
-    const HINTS = {
-      knockout: 'Lose once and you are out. Every match needs a winner (penalties in football games).',
-      swiss: 'Everyone plays every round against players on similar points. Top of the table wins.',
-      league: 'Everyone plays everyone once. Best for small groups.',
-      ffa: 'Everyone plays at once in one game room (up to 8). You post the Room ID at start time and enter the scores after. Highest score wins.',
-    };
+    const fmtHint = () => cupFormats(game).find((x) => x[0] === format)?.[2] || '';
     sheet(String(html`${sheetHead('Host a cup', 'You put up the prize pool. Players join free.')}
       <form id="hc">
         <label class="field"><span class="label">Cup name</span><input class="input" name="name" required minlength="3" maxlength="40" placeholder="e.g. Saturday Showdown"></label>
         <div class="field"><span class="label">Game</span><div id="g">${gameChips(game)}</div></div>
-        <div class="field"><span class="label">Format</span><div class="seg" id="fmt">
-          <button type="button" data-f="knockout" class="active">Knockout</button><button type="button" data-f="swiss">Points</button><button type="button" data-f="league">League</button><button type="button" data-f="ffa" hidden>Free for All</button></div>
+        <div class="field"><span class="label">Format</span><div class="seg" id="fmt"></div>
           <p class="hint" id="fmt-hint"></p></div>
         <div id="settings-slot"></div>
         <label class="field" id="starts-field" hidden><span class="label">Start time</span><input class="input" type="datetime-local" name="startsAt">
@@ -104,7 +100,7 @@ export default async function tournaments(view) {
       onMount(root, close) {
         const f = root.querySelector('#hc');
         const maxSel = root.querySelector('#max');
-        const fillSizes = () => { const def = format === 'ffa' ? 8 : SIZES[format][1]; maxSel.innerHTML = SIZES[format].map((n) => `<option ${n === def ? 'selected' : ''}>${n}</option>`).join(''); };
+        const fillSizes = () => { const sz = sizesFor(); const def = format === 'ffa' ? (sz.includes(8) ? 8 : sz[0]) : sz[1]; maxSel.innerHTML = sz.map((n) => `<option ${n === def ? 'selected' : ''}>${n}</option>`).join(''); };
         const drawSplits = () => {
           root.querySelector('#splits').innerHTML = String(html`${SPLITS[format].map(([label], i) => html`<button type="button" class="chip ${i === split ? 'active' : ''}" data-s="${i}">${label}</button>`)}`);
           root.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { split = +b.dataset.s; drawSplits(); update(); }));
@@ -115,7 +111,7 @@ export default async function tournaments(view) {
           const pct = SPLITS[format][split][1];
           const prizes = pct.map((p) => Math.floor(pool * p / 100));
           prizes[0] += pool - prizes.reduce((a, b) => a + b, 0);
-          root.querySelector('#fmt-hint').textContent = HINTS[format];
+          root.querySelector('#fmt-hint').textContent = fmtHint();
           root.querySelector('#go').textContent = `Host cup · ${money(pool + fee, cur)}`;
           root.querySelector('#summary').innerHTML = String(html`
             ${prizes.map((p, i) => html`<div class="row between small"><span class="muted">${['1st', '2nd', '3rd'][i]} place</span><b class="num">${money(p, cur)}</b></div>`)}
@@ -125,11 +121,16 @@ export default async function tournaments(view) {
             <div class="tiny faint" style="margin-top:6px">Your balance: ${money(o.balance, cur)}. Winners from the other country are paid the same value in their currency.</div>`);
         };
         let readSettings = () => null;
-        // Game-dependent parts: Free for All (CODM only), room settings, start time.
+        // Game-dependent parts: the formats that suit the game, room settings, start time.
         const shape = () => {
-          const ffaOk = !!gameInfo(game).ffa;
-          root.querySelector('[data-f="ffa"]').hidden = !ffaOk;
-          if (format === 'ffa' && !ffaOk) { format = 'knockout'; split = 0; root.querySelectorAll('[data-f]').forEach((x) => x.classList.toggle('active', x.dataset.f === format)); }
+          const fmts = cupFormats(game).filter(([id]) => id !== 'ffa' || gameInfo(game).ffa);
+          if (!fmts.some(([id]) => id === format)) { format = fmts[0][0]; split = 0; }
+          const seg = root.querySelector('#fmt');
+          seg.innerHTML = String(html`${fmts.map(([id, label]) => html`<button type="button" data-f="${id}" class="${id === format ? 'active' : ''}">${label}</button>`)}`);
+          seg.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => {
+            format = b.dataset.f; split = 0;
+            shape(); fillSizes(); drawSplits(); update();
+          }));
           root.querySelector('#hours-field').hidden = format === 'ffa';
           root.querySelector('#starts-field').hidden = format !== 'ffa';
           root.querySelector('#settings-slot').innerHTML = hasSettings(game) ? String(settingsPicker(game, format === 'ffa' ? 'ffa' : '1v1')) : '';
@@ -137,11 +138,6 @@ export default async function tournaments(view) {
         };
         const bindG = () => root.querySelectorAll('[data-game]').forEach((b) => (b.onclick = () => { game = b.dataset.game; root.querySelector('#g').innerHTML = String(gameChips(game)); bindG(); shape(); fillSizes(); drawSplits(); update(); }));
         bindG();
-        root.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => {
-          format = b.dataset.f; split = 0;
-          root.querySelectorAll('[data-f]').forEach((x) => x.classList.toggle('active', x === b));
-          shape(); fillSizes(); drawSplits(); update();
-        }));
         f.pool.oninput = update;
         shape(); fillSizes(); drawSplits(); update();
         f.onsubmit = (e) => {

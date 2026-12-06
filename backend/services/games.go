@@ -14,6 +14,8 @@ type Game struct {
 	Room         RoomSpec      `json:"room"`                // how the two players meet in the game
 	Settings     *SettingsSpec `json:"settings,omitempty"`  // room settings players pick (CODM)
 	FFA          bool          `json:"ffa,omitempty"`       // can run Free-for-All cups (everyone in one room)
+	FFAMax       int           `json:"ffaMax,omitempty"`    // most players in one Free-for-All room
+	Formats      []string      `json:"formats"`             // cup formats that suit this game, in display order
 	TeamSizes    []int         `json:"teamSizes,omitempty"` // team match sizes besides 1v1 (2 = 2v2, ...)
 	ocrHints     string
 }
@@ -38,9 +40,39 @@ type RoomSpec struct {
 	Warning   string   `json:"warning,omitempty"`
 }
 
+// Cup formats. Football games play knockouts (with penalties), leagues and
+// points tables; shooters play brackets, Swiss rounds and Free-for-All rooms
+// (a league of everyone-plays-everyone makes little sense there).
+var (
+	footballFormats = []string{"knockout", "league", "swiss"}
+	shooterFormats  = []string{"knockout", "swiss", "ffa"}
+)
+
+// HasFormat reports whether cups of this game may use the format.
+func (g *Game) HasFormat(f string) bool {
+	if f == "ffa" && !g.FFA {
+		return false
+	}
+	for _, x := range g.Formats {
+		if x == f {
+			return true
+		}
+	}
+	return false
+}
+
+// FFALimit is the most players one Free-for-All room of this game takes.
+func (g *Game) FFALimit() int {
+	if g.FFAMax > 0 {
+		return g.FFAMax
+	}
+	return FFAMaxPlayers
+}
+
 var supportedGames = []Game{
 	{
 		ID:       "fc_mobile",
+		Formats:  footballFormats,
 		Name:     "EA SPORTS FC Mobile",
 		Short:    "FC Mobile",
 		NameHint: "Your FC Mobile username, exactly as it appears on the Head-to-Head result screen.",
@@ -66,6 +98,7 @@ Reject: Scenario / Events / Campaign / "TARGET:" objectives, any match vs CPU/AI
 	},
 	{
 		ID:       "efootball",
+		Formats:  footballFormats,
 		Name:     "eFootball",
 		Short:    "eFootball",
 		NameHint: "Your eFootball user name, exactly as it appears on the match result screen.",
@@ -91,6 +124,7 @@ Reject: matches vs COM/AI, Tour/Campaign events vs AI, pause menus, highlights, 
 	},
 	{
 		ID:       "dls",
+		Formats:  footballFormats,
 		Name:     "Dream League Soccer",
 		Short:    "DLS",
 		NameHint: "Your DLS club name, exactly as it appears on the online match result screen.",
@@ -118,6 +152,8 @@ Reject: Career / Season / Cup matches vs AI, pause menus, replays, and screens w
 		ModeHint:     "a 1v1 private room or Gunfight 1v1 vs a real player",
 		Settings:     codmSettings,
 		FFA:          true,
+		FFAMax:       8,
+		Formats:      shooterFormats,
 		TeamSizes:    []int{2, 3, 5},
 		Room: RoomSpec{
 			Mode: "host", Host: "home", CodeLabel: "Room ID", Password: true,
@@ -145,6 +181,10 @@ Reject: Battle Royale results or placements, matches vs bots/AI or training, in-
 		IDHint:       "Optional. Your Free Fire UID, so your opponent can add you.",
 		ResultScreen: "final result screen (Booyah / Victory / Defeat)",
 		ModeHint:     "a 1v1 custom room (Lone Wolf) vs a real player",
+		Settings:     ffSettings,
+		FFA:          true,
+		FFAMax:       20,
+		Formats:      shooterFormats,
 		TeamSizes:    []int{2, 4},
 		Room: RoomSpec{
 			Mode: "host", Host: "either", CodeLabel: "Room ID", Password: true,

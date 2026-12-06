@@ -3,9 +3,7 @@
 import { API_BASE } from './api.js';
 import { html, ic } from './ui.js';
 import { renderAuth } from './auth.js';
-import { GAMES, ORDER, gameCard, gameArt, gameIcon, trailerSheet, PUBLISHER_NOTE } from './gamebrand.js';
-
-const FORMAT = { knockout: 'Knockout', swiss: 'Points', league: 'League', ffa: 'Free for All' };
+import { GAMES, ORDER, gameCard, gameArt, gameIcon, trailerSheet, PUBLISHER_NOTE, formatLabel } from './gamebrand.js';
 const naira = (m) => '₦' + Math.round(m / 100).toLocaleString('en-NG');
 const cedi = (m) => '₵' + Math.round(m / 100).toLocaleString('en-GH');
 
@@ -24,7 +22,7 @@ function cupCard(t) {
   return html`<button class="lp-cup" type="button" data-join>
     <div class="lp-cup-top">${t.coverUrl ? html`<img src="${API_BASE}${t.coverUrl}" alt="" loading="lazy" decoding="async">`
       : gameArt(t.game) ? html`<img src="${gameArt(t.game)}" alt="" loading="lazy" decoding="async"><div class="lp-cup-tint"></div>` : html`<div class="lp-cup-fallback">${ic('trophy')}</div>`}
-      <span class="lp-chip">${FORMAT[t.format] || 'Cup'}</span>${t.status === 'active' ? html`<span class="lp-chip live">Live</span>` : ''}</div>
+      <span class="lp-chip">${formatLabel(t.game, t.format)}</span>${t.status === 'active' ? html`<span class="lp-chip live">Live</span>` : ''}</div>
     <div class="lp-cup-body">
       <div class="lp-cup-name">${t.name}</div>
       <div class="small muted">${t.gameName}${t.hostName ? ` · hosted by ${t.hostName}` : ' · by CrestArena'}</div>
