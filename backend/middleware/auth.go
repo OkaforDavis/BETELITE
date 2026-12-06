@@ -6,6 +6,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"time"
 
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/auth"
@@ -58,6 +59,7 @@ type Identity struct {
 	Email         string
 	Name          string
 	EmailVerified bool
+	IssuedAt      time.Time // when the sign-in token was issued (for forced sign-out)
 }
 
 // VerifyToken checks a Firebase ID token. Outside production, with Firebase
@@ -72,13 +74,13 @@ func VerifyToken(ctx context.Context, idToken string) (*Identity, error) {
 		if strings.HasPrefix(idToken, "dev:") && len(idToken) > 4 {
 			uid = "dev-" + idToken[4:]
 		}
-		return &Identity{UID: uid, Email: uid + "@example.com", Name: uid, EmailVerified: !strings.HasPrefix(uid, "dev-unverified")}, nil
+		return &Identity{UID: uid, Email: uid + "@example.com", Name: uid, EmailVerified: !strings.HasPrefix(uid, "dev-unverified"), IssuedAt: time.Now()}, nil
 	}
 	token, err := firebaseAuth.VerifyIDToken(ctx, idToken)
 	if err != nil {
 		return nil, err
 	}
-	id := &Identity{UID: token.UID}
+	id := &Identity{UID: token.UID, IssuedAt: time.Unix(token.IssuedAt, 0)}
 	id.Email, _ = token.Claims["email"].(string)
 	id.Name, _ = token.Claims["name"].(string)
 	id.EmailVerified, _ = token.Claims["email_verified"].(bool)
@@ -117,8 +119,38 @@ func AuthRequired() fiber.Handler {
 		c.Locals("uid", id.UID)
 		c.Locals("email", id.Email)
 		c.Locals("emailVerified", id.EmailVerified)
+		services.TouchLastSeen(id.UID)
+		if r := services.GetRestriction(c.Context(), id.UID); r != nil && !IsOwner(c) {
+			// Forced sign-out: sign-ins from before the admin action stop working.
+			if r.RevokedAt != nil && id.IssuedAt.Before(r.RevokedAt.Add(-2*time.Second)) {
+				return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "You were signed out. Please sign in again.", "signedOut": true})
+			}
+			// Banned or suspended: reading is fine, acting isn't (support stays open).
+			if r.Blocked() && c.Method() != fiber.MethodGet && !restrictedAllowed(c.Path()) {
+				return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": r.Message(), "restricted": true})
+			}
+		}
 		return c.Next()
 	}
+}
+
+// restrictedAllowed: what a banned or suspended player may still do.
+func restrictedAllowed(path string) bool {
+	for _, p := range []string{"/api/support", "/api/notifications", "/api/user/settings", "/api/me/delete", "/api/me/consent"} {
+		if strings.HasPrefix(path, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// SetEmailVerified marks a player's email as verified in Firebase (admin override).
+func SetEmailVerified(ctx context.Context, uid string) error {
+	if firebaseAuth == nil {
+		return nil
+	}
+	_, err := firebaseAuth.UpdateUser(ctx, uid, (&auth.UserToUpdate{}).EmailVerified(true))
+	return err
 }
 
 // IsOwner: the configured ADMIN_EMAIL, signed in with a verified address.

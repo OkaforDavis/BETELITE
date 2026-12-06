@@ -490,6 +490,29 @@ var migrations = []string{
 	ALTER TABLE escrow ADD COLUMN IF NOT EXISTS team_size INT NOT NULL DEFAULT 1;
 	ALTER TABLE escrow ADD COLUMN IF NOT EXISTS home_team TEXT;
 	ALTER TABLE escrow ADD COLUMN IF NOT EXISTS away_team TEXT;`,
+
+	// 25: admin tools. Ban / suspend / mute, forced sign-out, last seen,
+	// private admin notes on players, and on/off switches the owner can change.
+	`ALTER TABLE users ADD COLUMN IF NOT EXISTS banned BOOLEAN NOT NULL DEFAULT FALSE;
+	ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_until TIMESTAMPTZ;
+	ALTER TABLE users ADD COLUMN IF NOT EXISTS muted_until TIMESTAMPTZ;
+	ALTER TABLE users ADD COLUMN IF NOT EXISTS restrict_reason TEXT;
+	ALTER TABLE users ADD COLUMN IF NOT EXISTS sessions_revoked_at TIMESTAMPTZ;
+	ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
+	CREATE TABLE IF NOT EXISTS admin_notes (
+		id BIGSERIAL PRIMARY KEY,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		author_id TEXT,
+		body TEXT NOT NULL,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	);
+	CREATE INDEX IF NOT EXISTS idx_admin_notes_user ON admin_notes (user_id, created_at DESC);
+	CREATE TABLE IF NOT EXISTS app_settings (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL,
+		updated_by TEXT,
+		updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	);`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.

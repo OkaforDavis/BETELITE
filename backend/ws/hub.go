@@ -2,6 +2,7 @@ package ws
 
 import (
 	"sync"
+	"time"
 )
 
 type Hub struct {
@@ -140,4 +141,56 @@ func (h *Hub) IsOnline(uid string) bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return len(h.Rooms["user:"+uid]) > 0
+}
+
+// OnlineEntry is one signed-in player with the app open.
+type OnlineEntry struct {
+	UID     string    `json:"userId"`
+	Path    string    `json:"path"`
+	Device  string    `json:"device"`
+	Since   time.Time `json:"since"`
+	Devices int       `json:"devices"`
+}
+
+// Online lists signed-in players with the app open (one entry per player,
+// showing their most recent page).
+func (h *Hub) Online() []OnlineEntry {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	byUID := map[string]*OnlineEntry{}
+	for c := range h.Clients {
+		if c.UID == "" {
+			continue
+		}
+		e := byUID[c.UID]
+		if e == nil {
+			e = &OnlineEntry{UID: c.UID, Path: c.Path, Device: c.Device, Since: c.Since}
+			byUID[c.UID] = e
+		}
+		e.Devices++
+		if !c.Since.IsZero() && (e.Since.IsZero() || c.Since.Before(e.Since)) {
+			e.Since = c.Since
+		}
+		if c.Path != "" {
+			e.Path, e.Device = c.Path, c.Device
+		}
+	}
+	out := make([]OnlineEntry, 0, len(byUID))
+	for _, e := range byUID {
+		out = append(out, *e)
+	}
+	return out
+}
+
+// OnlineAmong returns which of the given players have the app open.
+func (h *Hub) OnlineAmong(ids []string) map[string]bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	out := map[string]bool{}
+	for _, id := range ids {
+		if len(h.Rooms["user:"+id]) > 0 {
+			out[id] = true
+		}
+	}
+	return out
 }

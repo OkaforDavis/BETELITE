@@ -45,6 +45,26 @@ func HandleMessage(hub *Hub, client *Client, msg WSMessage) {
 		hub.JoinRoom(client, "global")
 		client.sendEvent("identified", map[string]string{"uid": uid})
 
+	case "presence":
+		// Which page the player is on, for admins. Only after identify.
+		var data struct {
+			Path   string `json:"path"`
+			Device string `json:"device"`
+		}
+		if client.UID == "" || json.Unmarshal(msg.Data, &data) != nil {
+			return
+		}
+		if len(data.Path) > 80 {
+			data.Path = data.Path[:80]
+		}
+		if len(data.Device) > 20 {
+			data.Device = data.Device[:20]
+		}
+		client.Path, client.Device = data.Path, data.Device
+		if client.Since.IsZero() {
+			client.Since = time.Now()
+		}
+
 	case "join_room", "join_match":
 		var data struct {
 			Room    string `json:"room"`

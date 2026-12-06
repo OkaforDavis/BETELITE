@@ -48,6 +48,9 @@ func SetupMeRoutes(api fiber.Router) {
 		}
 		verified, _ := c.Locals("emailVerified").(bool)
 		p.EmailVerified = verified
+		if r := services.GetRestriction(c.Context(), p.ID); r != nil && (r.Blocked() || r.Muted()) {
+			p.Restriction = r
+		}
 		p.AdminPerms = middleware.AdminPermsCtx(c)
 		p.IsAdmin = len(p.AdminPerms) > 0
 		p.IsOwner = middleware.IsOwner(c)

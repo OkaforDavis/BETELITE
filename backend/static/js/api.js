@@ -51,6 +51,7 @@ async function request(method, path, body, { form, raw }) {
   }
   if (raw) return res;
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.signedOut) document.dispatchEvent(new CustomEvent('force-signout'));
   if (!res.ok) throw new ApiError(res.status, data.error || 'Something went wrong. Please try again.');
   return data;
 }

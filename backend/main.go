@@ -98,8 +98,12 @@ func main() {
 			"vapidKey":        config.Cfg.VAPIDPublicKey,
 			"termsVersion":    services.TermsVersion,
 			"stakingEnabled":  config.Cfg.StakingEnabled,
-			"hostCupsEnabled": config.Cfg.HostCupsEnabled,
-			"bountyEnabled":   config.Cfg.BountyEnabled,
+			"hostCupsEnabled": services.FlagOn(c.Context(), "host_cups_enabled", config.Cfg.HostCupsEnabled),
+			"bountyEnabled":   services.FlagOn(c.Context(), "bounty_enabled", config.Cfg.BountyEnabled),
+			"teamsEnabled":    services.FlagOn(c.Context(), "teams_enabled", true),
+			"holidaysEnabled": services.FlagOn(c.Context(), "holidays_enabled", true),
+			"clipsEnabled":    services.FlagOn(c.Context(), "clips_enabled", true),
+			"notice":          services.FlagText(c.Context(), "notice"),
 			"hostFeePercent":  services.HostFeePercent,
 		}})
 	})

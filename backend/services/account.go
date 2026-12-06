@@ -39,6 +39,7 @@ type Profile struct {
 	AdminPending     bool          `json:"adminPending"`         // admin email, not yet verified
 	AdminPerms       []string      `json:"adminPerms,omitempty"` // admin powers (cups, disputes, ...)
 	IsOwner          bool          `json:"isOwner,omitempty"`
+	Restriction      *Restriction  `json:"restriction,omitempty"` // banned / suspended / muted
 	GameProfiles     []GameProfile `json:"gameProfiles"`
 	Tier             string        `json:"tier"` // active membership tier ("free" without a plan)
 	CreatedAt        time.Time     `json:"createdAt"`

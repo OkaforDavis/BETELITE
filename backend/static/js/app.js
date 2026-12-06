@@ -32,6 +32,7 @@ route('/watch/:id', () => import('./pages/watch.js'), { tab: 'home', skeleton: s
 route('/membership', () => import('./pages/membership.js'), { tab: 'tournaments', skeleton: sk.wallet });
 route('/support', () => import('./pages/support.js'), { tab: 'profile', skeleton: sk.notifications });
 route('/teams', () => import('./pages/teams.js'), { tab: 'play', skeleton: sk.notifications });
+route('/admin/users/:id', () => import('./pages/adminuser.js'), { tab: 'profile', skeleton: sk.notifications });
 route('/admin', () => import('./pages/admin.js'), { skeleton: sk.admin });
 route('/join/:code', () => import('./pages/home.js'), { tab: 'home', skeleton: sk.home });
 
@@ -83,6 +84,7 @@ function mountShell() {
     </div>`);
 
   onRouteChange((tab) => {
+    sendPresence();
     document.querySelectorAll('.tab').forEach((t) => {
       const on = t.dataset.tab === tab;
       t.classList.toggle('active', on);
@@ -118,7 +120,43 @@ function holidayWindow(d = new Date()) {
   return md(12, 1, 12, 31) || md(1, 1, 1, 3) || md(2, 12, 2, 15) || md(3, 4, 3, 7) || md(9, 30, 10, 2) || near(easter[0], easter[1], 2, 1)
     || near(11, bf, 0, 3) || (EID[y] || []).some(([mo, da]) => near(mo, da, 1, 2));
 }
+// Tell admins which page this player is on (the "who's online" list).
+function sendPresence() {
+  const app = window.matchMedia?.('(display-mode: standalone)').matches ? 'App' : 'Web';
+  const kind = /Mobi|Android|iPhone/i.test(navigator.userAgent) ? 'phone' : 'computer';
+  rt.send('presence', { path: location.pathname, device: `${app} · ${kind}` });
+}
+
+// An admin signed this player out (or banned them): sign out on this device.
+let signingOut = false;
+async function forceSignOut() {
+  if (signingOut) return;
+  signingOut = true;
+  const { signOut } = await import('./auth.js');
+  toast('You were signed out. Please sign in again.', 'info');
+  setTimeout(() => signOut(), 1200);
+}
+document.addEventListener('force-signout', forceSignOut);
+
+// Notice banner (owner) and account restriction, under the top bar.
+function drawBanners() {
+  const { notice, profile } = store.get();
+  let el = document.querySelector('.app-banners');
+  const r = profile?.restriction;
+  const blocked = r && (r.banned || (r.suspendedUntil && new Date(r.suspendedUntil) > new Date()));
+  const muted = r && r.mutedUntil && new Date(r.mutedUntil) > new Date();
+  const items = [];
+  if (blocked) items.push(html`<div class="app-banner danger">${ic('alert')}<span>${r.banned ? 'Your account is banned.' : `Your account is suspended until ${new Date(r.suspendedUntil).toLocaleString()}.`}${r.reason ? ` Reason: ${r.reason}.` : ''} <a href="/support">Contact support</a></span></div>`);
+  else if (muted) items.push(html`<div class="app-banner warn">${ic('chat')}<span>You can't send chat messages until ${new Date(r.mutedUntil).toLocaleString()}.</span></div>`);
+  if (notice) items.push(html`<div class="app-banner">${ic('info')}<span>${notice}</span></div>`);
+  if (!items.length) { el?.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.className = 'app-banners'; document.querySelector('.appbar')?.insertAdjacentElement('afterend', el); }
+  el.innerHTML = String(html`${items}`);
+}
+store.subscribe(drawBanners);
+
 function loadHolidays() {
+  if (store.get().holidaysEnabled === false) return;
   const preview = /[?&]holiday=/.test(location.search);
   if (!preview && !holidayWindow()) return;
   window.CrestHolidaysConfig = { brand: 'crestarena' };
@@ -165,6 +203,8 @@ function wireRealtime() {
     document.dispatchEvent(new CustomEvent('match_update', { detail: m }));
   });
   rt.on('match_room', (d) => document.dispatchEvent(new CustomEvent('match_room', { detail: d })));
+  rt.on('force_logout', () => forceSignOut());
+  rt.on('status', (s) => { if (s === 'online') setTimeout(sendPresence, 800); });
   rt.on('match_chat', (d) => {
     document.dispatchEvent(new CustomEvent('match_chat', { detail: d }));
     const msg = d?.message;
@@ -234,7 +274,8 @@ async function onUser(user) {
   const wake = setTimeout(() => { const w = root.querySelector('.sk-wake'); if (w) w.hidden = false; }, 6000);
   try {
     const [{ games }, { settings }] = await Promise.all([get('/games'), get('/settings'), refreshProfile()]);
-    store.set({ games, stakingEnabled: !!settings?.stakingEnabled, bountyEnabled: !!settings?.bountyEnabled, hostCupsEnabled: !!settings?.hostCupsEnabled, hostFeePercent: settings?.hostFeePercent ?? 20 });
+    store.set({ games, stakingEnabled: !!settings?.stakingEnabled, bountyEnabled: !!settings?.bountyEnabled, hostCupsEnabled: !!settings?.hostCupsEnabled, hostFeePercent: settings?.hostFeePercent ?? 20,
+      teamsEnabled: settings?.teamsEnabled !== false, holidaysEnabled: settings?.holidaysEnabled !== false, clipsEnabled: settings?.clipsEnabled !== false, notice: settings?.notice || '' });
     quietGet('/payments/geo').then((g) => store.set({ payCurrencies: g.payCurrencies || [] })).catch(() => {});
   } catch (e) {
     root.innerHTML = String(html`<div class="auth center"><div class="h2">Can't reach CrestArena</div>
@@ -243,6 +284,7 @@ async function onUser(user) {
   }
   clearTimeout(wake);
   mountShell();
+  drawBanners();
   wireRealtime();
   installPullToRefresh(async () => { await Promise.all([refreshProfile(), refreshCurrent(), refreshUnread()]); await rerender(); });
   await startRouter();

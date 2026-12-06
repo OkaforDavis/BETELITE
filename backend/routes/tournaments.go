@@ -223,7 +223,7 @@ func SetupTournamentRoutes(api fiber.Router) {
 		var balance int64
 		db.Pool.QueryRow(ctx, "SELECT COALESCE(currency,'NGN'), balance FROM users WHERE id = $1", uid).Scan(&currency, &balance)
 		free, _ := services.FreeCupAvailable(ctx, db.Pool, uid)
-		return utils.SendSuccess(c, fiber.Map{"enabled": config.Cfg.HostCupsEnabled, "currency": currency, "balance": balance,
+		return utils.SendSuccess(c, fiber.Map{"enabled": services.FlagOn(c.Context(), "host_cups_enabled", config.Cfg.HostCupsEnabled), "currency": currency, "balance": balance,
 			"minPool": services.MinCupPool[currency], "maxPool": services.MaxCupPool[currency], "feePercent": services.HostFeePercent,
 			"freeCup": free, "fillDays": int(services.CupFillWindow.Hours() / 24), "maxOpen": services.MaxOpenHostCups,
 			"commissionPercent": services.HostCommissionPercent, "commissionDays": int(services.HostCommissionWindow.Hours() / 24)})
@@ -231,7 +231,7 @@ func SetupTournamentRoutes(api fiber.Router) {
 
 	// Host a cup: I fund the prize pool (+ hosting fee); players join free.
 	tr.Post("/host", middleware.RateLimitMatchCreation(), func(c *fiber.Ctx) error {
-		if !config.Cfg.HostCupsEnabled {
+		if !services.FlagOn(c.Context(), "host_cups_enabled", config.Cfg.HostCupsEnabled) {
 			return utils.SendError(c, 409, "Hosting cups is paused right now")
 		}
 		var req services.HostCupRequest
