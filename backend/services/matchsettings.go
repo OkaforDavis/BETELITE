@@ -96,6 +96,41 @@ var ffSettings = &SettingsSpec{
 	},
 }
 
+// PUBG Mobile custom-room settings.
+var pubgSettings = &SettingsSpec{
+	Modes: []ModePreset{
+		{ID: "tdm", Name: "Team Deathmatch", ScoreLabel: "kills", Score: 40, MaxScore: 100, Time: 10, Sizes: []string{"1v1", "2v2", "4v4"},
+			Tip: "Arena mode with respawns. First side to the kill limit wins; if time runs out, the most kills wins."},
+		{ID: "br", Name: "Battle Royale", ScoreLabel: "points", Open: true, Sizes: []string{"ffa"},
+			Tip: "Everyone drops into one Classic custom room. Points = kills + placement (Chicken Dinner +10, 2nd +6, 3rd +4). The host adds them up from the result screen; most points wins."},
+	},
+	Maps: []string{MapHostPicks, MapRandom, "Warehouse", "Ruins", "Library", "Hangar", "Erangel", "Miramar", "Sanhok", "Vikendi", "Livik", "Rondo"},
+	Rules: []RuleOption{
+		{"no_snipers", "No snipers"},
+		{"no_throwables", "No grenades"},
+		{"no_shotguns", "No shotguns"},
+		{"no_high_scopes", "No scopes above 4x"},
+	},
+}
+
+// Mobile Legends: Bang Bang custom-room settings.
+var mlbbSettings = &SettingsSpec{
+	Modes: []ModePreset{
+		{ID: "duel", Name: "1v1 duel", ScoreLabel: "kills", Score: 2, MaxScore: 10, Sizes: []string{"1v1"},
+			Tip: "Mid lane only. First to the kill limit, or first to destroy a turret, wins."},
+		{ID: "classic", Name: "Classic", ScoreLabel: "games", Score: 1, MaxScore: 3, Sizes: []string{"1v1", "5v5"},
+			Tip: "A normal match on the Land of Dawn: destroy the enemy base. 1 = one game, 2 = best of 3."},
+		{ID: "brawl", Name: "Brawl", ScoreLabel: "games", Score: 1, MaxScore: 3, Sizes: []string{"5v5"},
+			Tip: "One lane, random heroes, fast games. Destroy the enemy base to win."},
+	},
+	Maps: []string{MapHostPicks, "Land of Dawn"},
+	Rules: []RuleOption{
+		{"draft", "Draft pick (with bans)"},
+		{"no_mirror", "No same hero on both sides"},
+		{"no_retribution", "No Retribution spell (1v1)"},
+	},
+}
+
 // SettingsFor returns the settings spec of a game (nil when the game has no
 // room settings to pick).
 func SettingsFor(game string) *SettingsSpec {
@@ -104,6 +139,10 @@ func SettingsFor(game string) *SettingsSpec {
 		return codmSettings
 	case "free_fire":
 		return ffSettings
+	case "pubg":
+		return pubgSettings
+	case "mlbb":
+		return mlbbSettings
 	}
 	return nil
 }
