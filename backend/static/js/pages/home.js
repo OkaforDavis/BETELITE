@@ -37,6 +37,10 @@ export default async function home(view) {
         <div id="tournaments">${sk.tournamentCards(1)}</div>
       </section>
 
+      ${store.get().clipsEnabled !== false ? html`<a class="card clip-promo" href="/clips" style="margin-top:20px;color:inherit">
+        <div class="icon-tile brand">${ic('tv')}</div><div class="grow"><div class="h3">Clips: show off your best plays</div>
+        <div class="small muted">Upload a replay or highlight. The best win prizes every week.</div></div>${ic('chevronRight', 'chev')}</a>` : ''}
+
       <section class="section" aria-labelledby="live">
         <div class="section-head"><h2 class="h2" id="live">Live now</h2><a href="/watch">${ic('radio', '')}</a></div>
         <div id="live-list">${sk.rows(3)}</div>

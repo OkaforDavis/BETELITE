@@ -63,6 +63,8 @@ func runAutomation(hub *ws.Hub, cfg AutomationConfig) {
 	cleanupStaleChallenges(ctx, hub, cfg.ChallengeExpireDuration)
 	ExpireUnfilledCups(ctx)
 	remindFFACups(ctx)
+	weeklyClipWinner(ctx)
+	purgeOldClips(ctx)
 }
 
 func idsFrom(ctx context.Context, sql string, args ...any) []string {

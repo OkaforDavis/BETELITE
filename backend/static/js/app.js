@@ -33,6 +33,7 @@ route('/membership', () => import('./pages/membership.js'), { tab: 'tournaments'
 route('/support', () => import('./pages/support.js'), { tab: 'profile', skeleton: sk.notifications });
 route('/teams', () => import('./pages/teams.js'), { tab: 'play', skeleton: sk.notifications });
 route('/admin/users/:id', () => import('./pages/adminuser.js'), { tab: 'profile', skeleton: sk.notifications });
+route('/clips', () => import('./pages/clips.js'), { tab: 'home', skeleton: sk.notifications });
 route('/admin', () => import('./pages/admin.js'), { skeleton: sk.admin });
 route('/join/:code', () => import('./pages/home.js'), { tab: 'home', skeleton: sk.home });
 
