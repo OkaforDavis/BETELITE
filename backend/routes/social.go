@@ -27,6 +27,30 @@ func SetupSocialRoutes(api fiber.Router) {
 	})...)
 
 	// A test notification to my own phone (Profile → notification setup).
+	// Android app installs register here (FCM token, or a backup-connection key).
+	api.Post("/notifications/device", append(auth, func(c *fiber.Ctx) error {
+		var req struct {
+			Kind  string `json:"kind"`
+			Token string `json:"token"`
+		}
+		if err := c.BodyParser(&req); err != nil {
+			return utils.SendError(c, 400, "Invalid request")
+		}
+		key, err := services.RegisterDevice(c.Context(), middleware.GetUID(c), req.Kind, req.Token)
+		if err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"key": key})
+	})...)
+	api.Post("/notifications/device/remove", append(auth, func(c *fiber.Ctx) error {
+		var req struct {
+			Token string `json:"token"`
+		}
+		c.BodyParser(&req)
+		services.RemoveDevice(c.Context(), middleware.GetUID(c), req.Token)
+		return utils.SendSuccess(c, fiber.Map{})
+	})...)
+
 	api.Post("/notifications/test", append(auth, func(c *fiber.Ctx) error {
 		uid := middleware.GetUID(c)
 		devices := services.PushDevices(c.Context(), uid)

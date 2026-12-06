@@ -76,6 +76,9 @@ func main() {
 		}
 		return fiber.ErrUpgradeRequired
 	})
+	// Backup notification connection for the Android app on phones without
+	// Google services (registered via /api/notifications/device).
+	app.Get("/ws/device", websocket.New(services.ServeDeviceSocket))
 	app.Get("/ws", websocket.New(func(c *websocket.Conn) {
 		client := &ws.Client{Hub: hub, Conn: c, Send: make(chan []byte, 256)}
 		hub.Register <- client
@@ -200,6 +203,13 @@ func setupStatic(app *fiber.App) {
 			c.Set("Cache-Control", "no-cache")
 		}
 		return c.Next()
+	})
+	// The Android app, downloaded straight from crestarena.com (no Play Store).
+	app.Get("/download/android", func(c *fiber.Ctx) error {
+		c.Set("Content-Type", "application/vnd.android.package-archive")
+		c.Set("Content-Disposition", `attachment; filename="CrestArena.apk"`)
+		c.Set("Cache-Control", "no-cache")
+		return c.SendFile("./static/download/crestarena.apk")
 	})
 	app.Static("/", "./static")
 

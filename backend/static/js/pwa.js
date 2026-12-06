@@ -1,6 +1,7 @@
 // Service worker, "new version" prompt, install prompt and Web Push.
 import { quietGet, quietPost, post, requestsInFlight } from './api.js';
 import { html, ic, sheet, sheetHead, toast, toastError } from './ui.js';
+import { inApp, nativeInfo, appAskNotifications, registerAppPush } from './native.js';
 
 export const APP_VERSION = window.APP_VERSION || 'dev';
 export const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -133,8 +134,8 @@ const inAppBrowser = () => /FBAN|FBAV|FB_IAB|Instagram|musical_ly|TikTok|Bytedan
 // The install option stays available in any browser tab (not inside the app):
 // if Chrome's own prompt isn't ready, we show the steps to install by hand.
 // Home hides it once this device has installed the app; Profile always offers it.
-export const canInstall = () => !isStandalone() && !installedHere();
-export const canInstallAgain = () => !isStandalone();
+export const canInstall = () => !inApp && !isStandalone() && !installedHere();
+export const canInstallAgain = () => !inApp && !isStandalone();
 
 // onInstallable runs fn whenever the install state changes; returns an unsubscribe.
 export function onInstallable(fn) {
@@ -240,6 +241,7 @@ function manualInstall() {
 
 // ── Push notifications ───────────────────────────────────────
 export function pushState() {
+  if (inApp) return nativeInfo().notifications ? 'granted' : 'default'; // the Android app
   if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
     return isIOS && !isStandalone() ? 'install-first' : 'unsupported';
   }
@@ -255,6 +257,13 @@ function urlBase64ToUint8Array(b64) {
 
 // Must be called from a tap (iOS requires a user gesture).
 export async function enablePush() {
+  if (inApp) {
+    const ok = await appAskNotifications().catch(() => false);
+    if (!ok) { toast('Allow notifications for CrestArena in your phone settings to get match alerts.', 'info'); return false; }
+    await registerAppPush(true);
+    toast("Match alerts are on. We'll notify you when it's your move.");
+    return true;
+  }
   const state = pushState();
   if (state === 'install-first') { promptInstall(); return false; }
   if (state === 'unsupported') { toast('Notifications are not supported on this browser', 'info'); return false; }
@@ -280,6 +289,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 export async function syncPushSubscription(announce = false) {
+  if (inApp) return pushState() === 'granted' && !!(await registerAppPush());
   if (pushState() !== 'granted') return false;
   try {
     const r = reg || (await navigator.serviceWorker.ready);

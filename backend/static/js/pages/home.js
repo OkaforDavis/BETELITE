@@ -4,6 +4,7 @@ import { html, ic, skeleton, empty, sectionError } from '../ui.js';
 import { sk } from '../skeletons.js';
 import { matchHero, matchRow, tournamentCard } from '../components.js';
 import { canInstall, promptInstall, pushState, enablePush, onInstallable } from '../pwa.js';
+import { appRelease, appDownloadSheet } from '../native.js';
 import { refreshCurrent } from '../app.js';
 
 export default async function home(view) {
@@ -14,7 +15,9 @@ export default async function home(view) {
     if (!profile.gameProfiles.length) setup.push(['gamepad', 'Add your game IDs', 'So we can verify your results', '/profile#games']);
     const ps = pushState();
     if (ps === 'default' || ps === 'install-first') setup.push(['bell', 'Turn on match alerts', "Know instantly when it's your move", 'push']);
-    if (canInstall()) setup.push(['phone', 'Install the app', 'Faster, full-screen, works offline', 'install']);
+    const rel = await appRelease(); // Android browsers: the downloadable app, once published
+    if (rel) setup.push(['download', 'Get the Android app', 'Loudest alerts, even when closed', 'getapp']);
+    else if (canInstall()) setup.push(['phone', 'Install the app', 'Faster, full-screen, works offline', 'install']);
 
     view.innerHTML = String(html`<div class="page">
       <div class="row between" style="gap:10px;align-items:flex-end"><div><div class="eyebrow">Welcome back</div>
@@ -52,7 +55,8 @@ export default async function home(view) {
 
     view.querySelectorAll('[data-act]').forEach((b) => (b.onclick = async () => {
       const act = b.dataset.act;
-      if (act === 'push') { if (await enablePush()) { draw(); (await import('../phoneguide.js')).phoneGuide(); } }
+      if (act === 'getapp') appDownloadSheet(await appRelease());
+      else if (act === 'push') { if (await enablePush()) { draw(); (await import('../phoneguide.js')).phoneGuide(); } }
       else if (act === 'install') promptInstall();
       else (await import("../router.js")).navigate("/profile?section=games");
     }));

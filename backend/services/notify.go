@@ -83,7 +83,7 @@ type PushResult struct {
 }
 
 func sendPush(uid string, payload map[string]any) (res PushResult) {
-	if config.Cfg.VAPIDPrivateKey == "" || db.Pool == nil {
+	if db.Pool == nil {
 		res.Errors = append(res.Errors, "notifications are not set up on the server")
 		return
 	}
@@ -93,6 +93,12 @@ func sendPush(uid string, payload map[string]any) (res PushResult) {
 	db.Pool.QueryRow(ctx, "SELECT push_notifications FROM users WHERE id = $1", uid).Scan(&enabled)
 	if !enabled {
 		res.Errors = append(res.Errors, "notifications are turned off in your profile")
+		return
+	}
+
+	// The Android app first (Google's delivery or the backup connection).
+	sendToApp(ctx, uid, payload, &res)
+	if config.Cfg.VAPIDPrivateKey == "" {
 		return
 	}
 
@@ -110,7 +116,7 @@ func sendPush(uid string, payload map[string]any) (res PushResult) {
 		}
 	}
 	rows.Close()
-	res.Devices = len(subs)
+	res.Devices += len(subs)
 
 	for _, s := range subs {
 		resp, err := webpush.SendNotification(body, &s, &webpush.Options{
@@ -160,6 +166,7 @@ func PushDevices(ctx context.Context, uid string) int {
 		return 0
 	}
 	var n int
-	db.Pool.QueryRow(ctx, "SELECT COUNT(*) FROM push_subscriptions WHERE user_id = $1", uid).Scan(&n)
+	db.Pool.QueryRow(ctx, `SELECT (SELECT COUNT(*) FROM push_subscriptions WHERE user_id = $1)
+		+ (SELECT COUNT(*) FROM device_tokens WHERE user_id = $1)`, uid).Scan(&n)
 	return n
 }

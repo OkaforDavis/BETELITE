@@ -583,6 +583,17 @@ var migrations = []string{
 		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 		PRIMARY KEY (admin_id, user_id)
 	);`,
+
+	// 29: Android app installs: Firebase Cloud Messaging tokens ("fcm") and
+	// backup-connection keys ("socket") for phones without Google services.
+	`CREATE TABLE IF NOT EXISTS device_tokens (
+		token TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		kind TEXT NOT NULL,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		last_seen TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	);
+	CREATE INDEX IF NOT EXISTS device_tokens_user ON device_tokens (user_id);`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.

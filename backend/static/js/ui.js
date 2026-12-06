@@ -184,6 +184,7 @@ export async function copyText(text, done = 'Copied') {
 }
 // Opens the phone's share menu (WhatsApp, TikTok…), or copies the link.
 export async function shareLink({ title = 'CrestArena', text = '', url }) {
+  if (window.CrestNative?.share) { window.CrestNative.share(text, url); return; } // Android app
   if (navigator.share) {
     try { await navigator.share({ title, text, url }); return; }
     catch (e) { if (e?.name === 'AbortError') return; }
