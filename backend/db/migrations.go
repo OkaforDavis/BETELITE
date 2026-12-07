@@ -628,6 +628,24 @@ var migrations = []string{
 		last_event TEXT NOT NULL DEFAULT '',
 		count BIGINT NOT NULL DEFAULT 0
 	);`,
+
+	// 32: Free-for-All cups hosted by a player: who runs the game room (a
+	// volunteer, or picked when nobody does), who already missed their turn,
+	// and each player's own result report (paid when reports agree).
+	`ALTER TABLE tournaments
+		ADD COLUMN IF NOT EXISTS room_host_id TEXT,
+		ADD COLUMN IF NOT EXISTS room_host_since TIMESTAMPTZ,
+		ADD COLUMN IF NOT EXISTS room_host_skipped TEXT[] NOT NULL DEFAULT '{}',
+		ADD COLUMN IF NOT EXISTS ffa_disputed_at TIMESTAMPTZ;
+	CREATE TABLE IF NOT EXISTS ffa_reports (
+		tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+		user_id TEXT NOT NULL,
+		scores JSONB NOT NULL,
+		winner TEXT NOT NULL,
+		image BYTEA NOT NULL,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		PRIMARY KEY (tournament_id, user_id)
+	);`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.

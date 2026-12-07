@@ -61,6 +61,7 @@ type tournamentView struct {
 	CreatedBy        string                  `json:"-"`
 	Room             *services.CupRoom       `json:"room,omitempty"`      // Free-for-All: players and host only
 	CanManage        bool                    `json:"canManage,omitempty"` // may post the room / the result
+	FFA              *services.FFAState      `json:"ffa,omitempty"`       // Free-for-All: room host and result reports
 	HasResult        bool                    `json:"hasResult,omitempty"` // a final scoreboard was uploaded
 }
 
@@ -298,6 +299,9 @@ func SetupTournamentRoutes(api fiber.Router) {
 			if t.Room, err = services.GetCupRoom(ctx, t.ID, uid, admin); err != nil {
 				return fail(c, err)
 			}
+			if t.FFA, err = services.GetFFAState(ctx, t.ID, uid, admin); err != nil {
+				return fail(c, err)
+			}
 		}
 		var sponsor *services.Sponsor
 		// Host cups and CrestArena's own cups (e.g. the End-of-Month Platter) can both have a sponsor.
@@ -343,10 +347,41 @@ func SetupTournamentRoutes(api fiber.Router) {
 		if err := json.Unmarshal([]byte(c.FormValue("result")), &res); err != nil {
 			return utils.SendError(c, 400, "Invalid result")
 		}
-		if err := services.SubmitCupResult(c.Context(), c.Params("id"), middleware.GetUID(c), middleware.HasPerm(c, services.PermCups), res, img); err != nil {
+		outcome, err := services.SubmitCupResult(c.Context(), c.Params("id"), middleware.GetUID(c), middleware.HasPerm(c, services.PermCups), res, img)
+		if err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"ok": true, "outcome": outcome})
+	})
+	// A player offers to run the game room, or steps down before posting it.
+	tr.Post("/:id/room-host", func(c *fiber.Ctx) error {
+		if err := services.VolunteerRoomHost(c.Context(), c.Params("id"), middleware.GetUID(c)); err != nil {
 			return fail(c, err)
 		}
 		return utils.SendSuccess(c, fiber.Map{"ok": true})
+	})
+	tr.Post("/:id/room-host/leave", func(c *fiber.Ctx) error {
+		if err := services.StepDownRoomHost(c.Context(), c.Params("id"), middleware.GetUID(c)); err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"ok": true})
+	})
+	// Players' result reports, for the cup's host and admins when they disagree.
+	tr.Get("/:id/reports", func(c *fiber.Ctx) error {
+		list, err := services.FFAReports(c.Context(), c.Params("id"), middleware.GetUID(c), middleware.HasPerm(c, services.PermCups))
+		if err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"reports": list})
+	})
+	tr.Get("/:id/reports/:user/image", func(c *fiber.Ctx) error {
+		img, err := services.FFAReportImage(c.Context(), c.Params("id"), c.Params("user"), middleware.GetUID(c), middleware.HasPerm(c, services.PermCups))
+		if err != nil {
+			return fail(c, err)
+		}
+		c.Set("Content-Type", "image/jpeg")
+		c.Set("Cache-Control", "private, max-age=300")
+		return c.Send(img)
 	})
 	tr.Get("/:id/result-image", func(c *fiber.Ctx) error {
 		img, err := services.CupResultImage(c.Context(), c.Params("id"), middleware.GetUID(c), middleware.HasPerm(c, services.PermCups))

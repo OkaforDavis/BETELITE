@@ -1,6 +1,6 @@
 import { get, post, api, upload } from '../api.js';
 import { store, gameInfo, resultScreen, can } from '../store.js';
-import { html, ic, avatar, money, skeleton, empty, busy, toast, confirmSheet, shareLink, sheet, sheetHead, copyText, timeLeft } from '../ui.js';
+import { html, ic, avatar, money, skeleton, empty, busy, toast, confirmSheet, shareLink, sheet, sheetHead, copyText, timeLeft, timeAgo } from '../ui.js';
 import { matchRow, hasGameProfile, formatBadge, tournamentPrizes, tierBadge } from '../components.js';
 import { gameIdSheet } from '../gameid.js';
 import { needsConsent, consentGate } from '../consent.js';
@@ -285,9 +285,9 @@ function overview(t) {
                 <li class="ok">${ic('check')}<span>Win = 3 pts, draw = 1. Nobody is knocked out; the top of the table wins.</span></li>
                 <li class="ok">${ic('check')}<span>Ties are split by goal difference, then goals scored.</span></li>`,
     ffa: html`<li class="ok">${ic('check')}<span>Everyone plays at the same time in <b>one game room</b> (up to ${t.maxPlayers} players).</span></li>
-              <li class="ok">${ic('check')}<span>At start time the host posts the <b>Room ID and password</b> here. You get a loud alert: join straight away.</span></li>
+              <li class="ok">${ic('check')}<span>${t.hostId ? 'The host' : 'A player'} creates the private room and posts the <b>Room ID and password</b> here. You get a loud alert: join straight away.${t.hostId ? '' : ' From 30 minutes before the start, any player can volunteer to host; otherwise one is picked at start time.'}</span></li>
               <li class="ok">${ic('check')}<span>${t.settings?.scoreLimit ? `First to ${t.settings.scoreLimit} wins. If time runs out, the highest score wins.` : 'The highest score wins.'} A tie for 1st is settled by a 1v1 tiebreak.</span></li>
-              <li class="ok">${ic('check')}<span>The host uploads the final scoreboard, which every player can see. Problems? Report them from the cup page within 24 hours.</span></li>`,
+              <li class="ok">${ic('check')}<span>After the game, players report the result with the final scoreboard. Two matching reports pay the winner; if reports disagree, an admin checks the screenshots.</span></li>`,
     knockout: gameInfo(t.game).football === false
       ? html`<li class="ok">${ic('check')}<span>Lose once and you're out. Every match needs a winner: play a deciding round if it's level.</span></li>`
       : html`<li class="ok">${ic('check')}<span>Lose once and you're out. Draws go to penalties.</span></li>
@@ -346,10 +346,41 @@ function bracket(t, matches, uid) {
 const JOIN_STEPS = ['Open the game → Multiplayer → the ≡ menu (top right) → Private.', 'Tap the home icon, search the Room ID and enter the password.', 'Wait in the room. The host starts when everyone is in.'];
 const HOST_STEPS = ['Open the game → Multiplayer → the ≡ menu (top right) → Private.', 'Set the mode, score limit, time limit and map exactly as in Room settings, and set a password.', 'Post the Room ID and password below: every player gets a loud alert. Don’t leave the room (the ID changes).'];
 
+// Who runs the room before it is posted: a volunteer, a picked player, or the cup's host.
+function roomHostCard(t, f, uid) {
+  const live = ['open', 'active'].includes(t.status);
+  if (!live || t.room || !t.joined || t.canManage) return '';
+  if (f.roomHostId === uid) return ''; // shown as "You run this room"
+  if (f.roomHostId) return html`<div class="notice brand" style="margin-top:12px">${ic('crown')}<div class="small"><b>${f.roomHostName} is hosting the room.</b>
+    You'll get a loud alert with the Room ID.${f.roomHostDeadline ? html` If it isn't posted by ${new Date(f.roomHostDeadline).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}, another player takes over.` : ''}</div></div>`;
+  if (f.canVolunteer) return html`<div class="card highlight" style="margin-top:12px">
+    <div class="h2 row" style="gap:8px">${ic('crown')} Who hosts the room?</div>
+    <p class="small muted" style="margin-top:6px">Any player can create the private room in the game, and you play in it too. Tap below, then post the Room ID within 10 minutes of the start.</p>
+    <button class="btn primary block" id="room-volunteer" style="margin-top:12px">${ic('crown')} I'll host the room</button></div>`;
+  return html`<div class="notice" style="margin-top:12px">${ic('bell')}<div class="small"><b>The Room ID will appear here.</b> Keep notifications on: you'll get a loud alert the moment it's posted.
+    ${f.volunteerNote && !t.hostId ? html`<div class="tiny faint" style="margin-top:4px">${f.volunteerNote}. At start time, if nobody has, a player is asked to host.</div>` : ''}</div></div>`;
+}
+
+// After the game: players report the result themselves.
+function reportCard(t, f) {
+  if (t.status !== 'active' || !t.room) return '';
+  if (f.disputed) return html`<div class="notice warn" style="margin-top:12px">${ic('alert')}<div class="small"><b>The reports don't match.</b> An admin is checking the scoreboards. The prize is paid as soon as it's settled.</div></div>`;
+  if (!f.canReport) return '';
+  return html`<div class="card" style="margin-top:12px">
+    <div class="h2 row" style="gap:8px">${ic('trophy')} Report the result</div>
+    <p class="small muted" style="margin-top:6px">${f.myReport ? html`<b>Thanks, your report is in</b> (${f.reports} so far). When another player's matches, the winner is paid. You can send it again to correct it.`
+      : html`After the game, upload the final scoreboard and everyone's score. When two reports match, the winner is paid straight away. One report with nobody disagreeing is final after 30 minutes.${f.reports ? html` <b>${f.reports} player${f.reports === 1 ? ' has' : 's have'} reported.</b>` : ''}`}</p>
+    <button class="btn ${f.myReport ? 'secondary' : 'primary'} block" id="ffa-report" style="margin-top:12px">${ic('upload')} ${f.myReport ? 'Correct my report' : 'Report the result'}</button></div>`;
+}
+
 function ffaSection(t) {
   const live = ['open', 'active'].includes(t.status);
   const room = t.room;
+  const f = t.ffa || {};
+  const uid = store.get().profile?.id;
+  const runs = t.canManage || (f.canPostRoom && f.roomHostId === uid);
   return html`
+    ${roomHostCard(t, f, uid)}
     ${room && live ? html`<div class="card highlight" style="margin-top:12px">
       <div class="row between" style="gap:8px"><div class="h2 row" style="gap:8px">${ic('gamepad')} Join the room</div>${room.postedAt ? html`<span class="tiny faint">posted ${new Date(room.postedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>` : ''}</div>
       <div class="room-box" style="margin-top:12px">
@@ -358,11 +389,12 @@ function ffaSection(t) {
         ${room.password ? html`<div class="row between" style="gap:8px;margin-top:10px"><span class="small">Password <b class="room-pass">${room.password}</b></span><button class="btn ghost sm" data-copy-room="${room.password}">${ic('copy')} Copy</button></div>` : ''}
         ${room.note ? html`<p class="small" style="margin-top:10px">${ic('info')} ${room.note}</p>` : ''}
       </div>
-      ${t.canManage ? '' : html`<ol class="howto">${JOIN_STEPS.map((s) => html`<li>${s}</li>`)}</ol>`}
+      ${runs ? '' : html`<ol class="howto">${JOIN_STEPS.map((s) => html`<li>${s}</li>`)}</ol>`}
     </div>` : ''}
 
-    ${t.canManage && live ? html`<div class="card" style="margin-top:12px">
+    ${runs && live ? html`<div class="card" style="margin-top:12px">
       <div class="h2 row" style="gap:8px">${ic('crown')} You run this room</div>
+      ${!room && !t.canManage && f.roomHostDeadline ? html`<div class="notice warn" style="margin-top:10px">${ic('clock')}<div class="small">Post the Room ID by <b>${new Date(f.roomHostDeadline).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</b>, otherwise hosting passes to another player. You play in the room too.</div></div>` : ''}
       ${room ? '' : html`<ol class="howto">${HOST_STEPS.map((s) => html`<li>${s}</li>`)}</ol>`}
       ${room ? html`<button class="btn secondary block" id="room-edit" style="margin-top:12px">${ic('edit')} Change the Room ID</button>` : ''}
       <form id="ffa-room" style="margin-top:12px" ${room ? 'hidden' : ''}>
@@ -372,11 +404,13 @@ function ffaSection(t) {
         ${t.status === 'open' && t.playerCount < 2 ? html`<p class="hint">At least 2 players must join first.</p>` : t.status === 'open' ? html`<p class="hint">Posting the room closes sign-up (${t.playerCount} of ${t.maxPlayers} joined) and alerts every player.</p>` : ''}
         <button class="btn primary block" type="submit" style="margin-top:12px">${ic('bellRing')} ${room ? 'Update room & alert players' : 'Post room & alert players'}</button>
       </form>
-      ${t.status === 'active' ? html`<button class="btn primary block" id="ffa-result" style="margin-top:10px">${ic('trophy')} Enter the result</button>
-        <p class="hint center">After the game: upload the final scoreboard and each player's score. The winner is paid straight away.</p>` : ''}
+      ${!room && !t.canManage ? html`<button class="btn ghost block" id="room-leave" style="margin-top:8px">I can't host</button>` : ''}
+      ${t.status === 'active' && t.canManage ? html`<button class="btn primary block" id="ffa-result" style="margin-top:10px">${ic('trophy')} Enter the result</button>
+        <p class="hint center">After the game: upload the final scoreboard and each player's score. The winner is paid straight away.${f.reports ? ` Players have sent ${f.reports} report${f.reports === 1 ? '' : 's'}.` : ''}</p>
+        ${f.reports ? html`<button class="btn secondary block" id="ffa-reports" style="margin-top:6px">${ic('image')} ${f.disputed ? 'Reports don’t match: compare them' : 'See the players’ reports'}</button>` : ''}` : ''}
     </div>` : ''}
 
-    ${!room && t.joined && live && !t.canManage ? html`<div class="notice" style="margin-top:12px">${ic('bell')}<div class="small"><b>The Room ID will appear here.</b> Keep notifications on: you'll get a loud alert the moment the host posts it.</div></div>` : ''}
+    ${reportCard(t, f)}
     ${t.status === 'finished' && t.hasResult && (t.joined || t.canManage) ? html`<button class="btn secondary block" id="ffa-board" style="margin-top:12px">${ic('image')} See the final scoreboard</button>` : ''}
     ${t.joined && t.status !== 'open' ? html`<a class="row small muted" href="/support?category=tournament&ref=${t.id}" style="gap:6px;justify-content:center;margin-top:12px">${ic('flag')} Report a problem with this cup</a>` : ''}`;
 }
@@ -408,6 +442,17 @@ function bindFFA(view, t, standings, reload) {
     });
   };
   view.querySelector('#ffa-result')?.addEventListener('click', () => resultSheet(t, standings, reload));
+  view.querySelector('#ffa-report')?.addEventListener('click', () => resultSheet(t, standings, reload, true));
+  view.querySelector('#ffa-reports')?.addEventListener('click', (e) => busy(e.currentTarget, () => reportsSheet(t, standings)));
+  view.querySelector('#room-volunteer')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+    await post(`/tournaments/${t.id}/room-host`);
+    toast("You're hosting. Create the private room and post the Room ID here.", 'ok');
+    reload();
+  }));
+  view.querySelector('#room-leave')?.addEventListener('click', async (e) => {
+    if (!(await confirmSheet({ title: "Can't host?", message: 'Another player will be asked to host the room.', confirm: "I can't host" }))) return;
+    busy(e.currentTarget, async () => { await post(`/tournaments/${t.id}/room-host/leave`); toast('Okay. Another player will host.'); reload(); });
+  });
   view.querySelector('#ffa-board')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     const res = await api('GET', `/tournaments/${t.id}/result-image`, undefined, { raw: true });
     if (!res.ok) throw new Error("Couldn't load the scoreboard");
@@ -416,11 +461,33 @@ function bindFFA(view, t, standings, reload) {
   }));
 }
 
-function resultSheet(t, players, reload) {
+// The players' reports side by side (cup host and admins), to settle a disagreement.
+async function reportsSheet(t, players) {
+  const { reports } = await get(`/tournaments/${t.id}/reports`);
+  const nameOf = (id) => players.find((p) => p.userId === id)?.username || 'Player';
+  sheet(String(html`${sheetHead('Players’ reports', 'Compare the scoreboards, then enter the final result')}
+    <div class="stack">${reports.map((r) => html`<div class="card flat">
+      <div class="row between" style="gap:8px"><b>${r.username}</b><span class="tiny faint">${timeAgo(r.createdAt)}</span></div>
+      <div class="small" style="margin-top:4px">Says <b>${r.winnerName}</b> won · ${Object.entries(r.scores || {}).sort((a, b) => b[1] - a[1]).map(([id, sc]) => `${nameOf(id)} ${sc}`).join(' · ')}</div>
+      <button class="btn ghost sm" style="margin-top:8px" data-report-img="${r.userId}">${ic('image')} Scoreboard</button>
+      <div data-img-box="${r.userId}"></div></div>`)}</div>`), {
+    label: 'Players’ reports',
+    onMount(root) {
+      root.querySelectorAll('[data-report-img]').forEach((b) => (b.onclick = () => busy(b, async () => {
+        const res = await api('GET', `/tournaments/${t.id}/reports/${b.dataset.reportImg}/image`, undefined, { raw: true });
+        if (!res.ok) throw new Error("Couldn't load the scoreboard");
+        root.querySelector(`[data-img-box="${b.dataset.reportImg}"]`).innerHTML = `<img src="${URL.createObjectURL(await res.blob())}" alt="Scoreboard" style="width:100%;border-radius:12px;margin-top:8px">`;
+        b.remove();
+      })));
+    },
+  });
+}
+
+function resultSheet(t, players, reload, asPlayer = false) {
   const spec = gameInfo(t.game).settings;
   const label = spec?.modes.find((m) => m.id === t.settings?.mode)?.scoreLabel || 'score';
   const limit = t.settings?.scoreLimit || 999;
-  sheet(String(html`${sheetHead('Enter the result', 'Players can see the scoreboard you upload')}
+  sheet(String(html`${sheetHead(asPlayer ? 'Report the result' : 'Enter the result', asPlayer ? 'Copy the scores exactly from the scoreboard' : 'Players can see the scoreboard you upload')}
     <form id="ffa-res">
       <label class="dropzone" style="margin-top:4px"><input type="file" accept="image/png,image/jpeg,image/webp" name="image" class="sr-only" required>
         <span id="res-drop">${ic('upload')}<b>Final scoreboard screenshot</b><span class="small faint">Showing every player's name and ${label}</span></span></label>
@@ -430,8 +497,10 @@ function resultSheet(t, players, reload) {
           <input class="input num" style="width:84px;text-align:center" type="number" inputmode="numeric" min="0" max="${limit}" value="0" data-score="${p.userId}" aria-label="${p.username} ${label}"></div>`)}</div></div>
       <label class="field"><span class="label">Winner</span><select class="select" name="winner">${players.map((p) => html`<option value="${p.userId}">${p.username}</option>`)}</select>
         <span class="hint">Picked automatically from the highest score. Only change it after a tiebreak.</span></label>
-      <div class="notice warn" style="margin-top:12px">${ic('alert')}<div class="small">This pays the prize straight away and can't be undone. Check the scores against the screenshot.</div></div>
-      <div class="sheet-actions"><button class="btn primary block" type="submit">${ic('trophy')} Submit & pay the winner</button></div>
+      ${asPlayer ? html`<div class="notice" style="margin-top:12px">${ic('info')}<div class="small">When another player's report matches yours, the winner is paid. If they don't match, an admin checks the screenshots. False reports can get you banned.</div></div>
+      <div class="sheet-actions"><button class="btn primary block" type="submit">${ic('upload')} Send my report</button></div>`
+      : html`<div class="notice warn" style="margin-top:12px">${ic('alert')}<div class="small">This pays the prize straight away and can't be undone. Check the scores against the screenshot.</div></div>
+      <div class="sheet-actions"><button class="btn primary block" type="submit">${ic('trophy')} Submit & pay the winner</button></div>`}
     </form>`), {
     label: 'Enter the result',
     onMount(root, close) {
@@ -445,13 +514,15 @@ function resultSheet(t, players, reload) {
         const scores = Object.fromEntries(inputs.map((i) => [i.dataset.score, Math.max(0, parseInt(i.value, 10) || 0)]));
         const winner = players.find((p) => p.userId === f.winner.value);
         busy(f.querySelector('[type=submit]'), async () => {
-          if (!(await confirmSheet({ title: `${winner.username} wins?`, message: `${winner.username} gets the prize with ${scores[winner.userId]} ${label}. This can't be undone.`, confirm: 'Yes, pay the winner' }))) return;
+          if (!asPlayer && !(await confirmSheet({ title: `${winner.username} wins?`, message: `${winner.username} gets the prize with ${scores[winner.userId]} ${label}. This can't be undone.`, confirm: 'Yes, pay the winner' }))) return;
           const fd = new FormData();
           fd.append('image', await shrinkScreenshot(f.image.files[0]), 'scoreboard.jpg');
           fd.append('result', JSON.stringify({ scores, winner: winner.userId }));
-          await upload(`/tournaments/${t.id}/result`, fd);
+          const { outcome } = await upload(`/tournaments/${t.id}/result`, fd);
           close();
-          toast(`${winner.username} wins! The prize has been paid.`, 'ok');
+          if (outcome === 'waiting') toast('Report sent. The winner is paid when another player confirms it (or in 30 minutes).', 'ok');
+          else if (outcome === 'disputed') toast("Your report doesn't match another player's. An admin will check the scoreboards.", 'info');
+          else toast(`${winner.username} wins! The prize has been paid.`, 'ok');
           reload();
         });
       };
