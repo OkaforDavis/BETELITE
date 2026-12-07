@@ -101,8 +101,11 @@ object Notifier {
             .setCategory(if (kind == "chat") NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_EVENT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setDefaults(0)
+        // Streaming the screen: arrive silently, no pop-up over the game (viewers would see it).
+        val live = LiveStream.isLive
+        if (live) b.setSilent(true).setPriority(NotificationCompat.PRIORITY_LOW)
 
-        if (Build.VERSION.SDK_INT < 26) {
+        if (Build.VERSION.SDK_INT < 26 && !live) {
             // Old phones have no channels: set sound and buzz here.
             b.setSound(sound(c, if (admin) "admin_alarm" else if (kind == "chat") "gling_short" else "gling"))
             b.setVibrate(if (admin) BUZZ_ADMIN else if (kind == "chat") BUZZ_CHAT else BUZZ_ALERT)
@@ -128,7 +131,7 @@ object Notifier {
 
         addActions(c, b, data, url, tag, title, kind)
         val n = b.build()
-        if (admin) n.flags = n.flags or Notification.FLAG_INSISTENT // repeat the alarm until opened
+        if (admin && !live) n.flags = n.flags or Notification.FLAG_INSISTENT // repeat the alarm until opened
         try {
             NotificationManagerCompat.from(c).notify(tag, 1, n)
         } catch (e: SecurityException) {

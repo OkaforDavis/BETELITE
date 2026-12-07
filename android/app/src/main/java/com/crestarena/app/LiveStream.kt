@@ -29,6 +29,8 @@ import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoCaptureParameter
 import io.livekit.android.room.track.VideoCodec
+import io.livekit.android.room.track.VideoPreset169
+import livekit.org.webrtc.RtpParameters
 import io.livekit.android.room.track.VideoEncoding
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.webrtc.CustomVideoEncoderFactory
@@ -101,10 +103,16 @@ object LiveStream {
         val r = LiveKit.create(app, RoomOptions(
             adaptiveStream = false,
             dynacast = true,
-            // Full HD at 30 fps (~3 Mbps): crisp menus and text. Viewers on weak
-            // networks automatically get a lighter copy (simulcast).
+            // Full HD at 30 fps (~2.5 Mbps). Smooth first: when the phone or the
+            // network struggles, it lowers sharpness instead of dropping frames.
+            // One light 360p copy for viewers on weak networks (two copies, not
+            // three, so the phone has less to do while the game runs).
             screenShareTrackCaptureDefaults = LocalVideoTrackOptions(isScreencast = true, captureParams = VideoCaptureParameter(1920, 1080, 30)),
-            screenShareTrackPublishDefaults = VideoTrackPublishDefaults(videoEncoding = VideoEncoding(3_000_000, 30), simulcast = true, videoCodec = codec),
+            screenShareTrackPublishDefaults = VideoTrackPublishDefaults(
+                videoEncoding = VideoEncoding(2_500_000, 30), simulcast = true, videoCodec = codec,
+                simulcastLayers = listOf(VideoPreset169.H360),
+                degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE,
+            ),
             // Face camera: a small bubble, so it stays light.
             videoTrackCaptureDefaults = LocalVideoTrackOptions(position = CameraPosition.FRONT, captureParams = VideoCaptureParameter(640, 480, 24)),
             videoTrackPublishDefaults = VideoTrackPublishDefaults(videoEncoding = VideoEncoding(500_000, 24), simulcast = false, videoCodec = codec),
