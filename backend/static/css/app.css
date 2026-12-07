@@ -812,6 +812,8 @@ html { overflow-x: hidden; }
 /* ── Admin tools + app banners ───────────────────────────────── */
 .admin-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 @media (min-width: 640px) { .admin-actions { grid-template-columns: repeat(3, 1fr); } }
+.admin-actions > * { min-width: 0; white-space: normal; line-height: 1.15; text-align: center; padding-left: 10px; padding-right: 10px; }
+.break-all { word-break: break-all; overflow-wrap: anywhere; }
 .app-banners { display: grid; gap: 1px; }
 .app-banner { display: flex; gap: 8px; align-items: flex-start; padding: 9px 16px; font-size: 13px; background: var(--info-soft); color: var(--text); border-bottom: 1px solid var(--line); }
 .app-banner svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--info); }
