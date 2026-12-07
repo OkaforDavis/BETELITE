@@ -73,6 +73,8 @@ export const appCanFaceCam = () => appCanStreamScreen() && !!nativeInfo().faceCa
 export const appStartScreenStream = ({ url, token, streamId, appKey, title, camera }) => appCanFaceCam()
   ? call('startScreenStream', url, token, streamId, appKey, title || '', !!camera)
   : call('startScreenStream', url, token, streamId, appKey, title || '');
+export const appCanOpenDnd = () => !!N && typeof N.openDnd === 'function'; // app 1.3.1+
+export const appOpenDnd = () => { try { N?.openDnd(); } catch { /* old app */ } };
 export const appSetStreamCamera = (on) => { try { N?.setStreamCamera(!!on); } catch { /* app 1.2 */ } };
 export const appStopScreenStream = () => { try { N?.stopScreenStream(); } catch { /* old app */ } };
 export const appSetBadge = (n) => { try { N?.setBadge(n | 0); } catch { /* app 1.0 */ } };

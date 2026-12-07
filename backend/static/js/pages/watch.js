@@ -6,7 +6,7 @@ import { gameChips } from '../components.js';
 import { navigate } from '../router.js';
 import * as rt from '../realtime.js';
 import { tipButton, bindTipButtons } from '../tips.js';
-import { inApp, isAndroid, appCanStreamScreen, appCanFaceCam, appStartScreenStream, appStopScreenStream, appSetStreamCamera } from '../native.js';
+import { inApp, isAndroid, appCanStreamScreen, appCanFaceCam, appStartScreenStream, appStopScreenStream, appSetStreamCamera, appCanOpenDnd, appOpenDnd } from '../native.js';
 
 const LIVEKIT_SRC = 'https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js';
 const browserScreen = !!navigator.mediaDevices?.getDisplayMedia && !/android|iphone|ipad/i.test(navigator.userAgent);
@@ -15,8 +15,8 @@ const canShareScreen = browserScreen || appScreen;
 const canBoth = browserScreen || appCanFaceCam(); // screen + face camera bubble
 const SRC_HINT = {
   camera: '',
-  screen: appScreen ? 'After you tap Start, Android asks to record your screen. Tap <b>Start now</b>, then open your game. Stop any time from the notification.' : '',
-  both: appScreen ? 'Your game full screen, with your face in a small bubble. Android asks for the camera and to record your screen: allow both, then open your game. Hide your face any time from the notification.' : 'Your screen, with your face in a small bubble in the corner.',
+  screen: appScreen ? 'After you tap Start, Android asks to record your <b>entire screen</b>. Tap <b>Start now</b>, then open your game. Tip: turn on Do Not Disturb so message pop-ups from other apps don’t show on stream.' : '',
+  both: appScreen ? 'Your game full screen, with your face in a small bubble. Allow the camera and screen recording, then open your game. Tip: turn on Do Not Disturb so message pop-ups don’t show on stream.' : 'Your screen, with your face in a small bubble in the corner.',
 };
 const screenHint = () => canShareScreen ? '' : inApp
   ? 'Update the CrestArena app to stream your screen. Until then, use your camera.'
@@ -219,13 +219,19 @@ async function appHost(view, id, s, camera) {
       const { token, url, appKey } = await post(`/streams/${id}/token`, { device: 'app' });
       const r = await appStartScreenStream({ url, token, streamId: id, appKey, title: s?.title, camera });
       const cam = camera && r?.camera;
-      panel('radio', "You're live", (cam ? 'Your screen and face are streaming.' : 'Your screen is streaming.') + ' Open your game now. Viewers see everything on your screen, so close private chats first. Stop from here or from the notification.');
+      panel('radio', "You're live", (cam ? 'Your screen and face are streaming.' : 'Your screen is streaming.') + ' Open your game now. Viewers see everything on your screen, including message pop-ups, so turn on Do Not Disturb. CrestArena alerts stay silent while you’re live.');
+      const box = wrap.querySelector('.app-live');
+      if (appCanOpenDnd()) {
+        const d = Object.assign(document.createElement('button'), { className: 'btn secondary sm', textContent: 'Turn on Do Not Disturb' });
+        d.onclick = appOpenDnd;
+        box.append(d);
+      }
       if (camera && !cam) toast('Camera not allowed, so only your screen is streaming. You can allow it in app settings.', 'info');
       if (cam) {
         let on = true;
         const b = Object.assign(document.createElement('button'), { className: 'btn secondary sm', textContent: 'Hide my face' });
         b.onclick = () => { on = !on; appSetStreamCamera(on); b.textContent = on ? 'Hide my face' : 'Show my face'; };
-        wrap.querySelector('.app-live').append(b);
+        box.append(b);
       }
     } catch (e) {
       const cancelled = /cancel/i.test(e.message || '');

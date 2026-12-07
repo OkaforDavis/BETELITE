@@ -195,6 +195,12 @@ class NativeBridge(private val a: MainActivity) {
         }
     }
 
+    /** Do Not Disturb settings, so other apps' message pop-ups don't show on stream. */
+    @JavascriptInterface
+    fun openDnd() = ui.execute {
+        if (!a.startSafely(Intent("android.settings.ZEN_MODE_SETTINGS"))) a.startSafely(Intent(Settings.ACTION_SOUND_SETTINGS))
+    }
+
     @JavascriptInterface
     fun setStreamCamera(on: Boolean) = ui.execute { LiveStream.setCamera(a, on) }
 

@@ -223,7 +223,11 @@ class MainActivity : Activity() {
         screenCallback?.invoke(null)
         screenCallback = cb
         try {
-            startActivityForResult(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent(), SCREEN_REQ)
+            val mpm = getSystemService(MediaProjectionManager::class.java)
+            // Entire screen only: Android 14's "single app" mode streams a blank picture on many phones with games.
+            val i = if (Build.VERSION.SDK_INT >= 34) mpm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+            else mpm.createScreenCaptureIntent()
+            startActivityForResult(i, SCREEN_REQ)
         } catch (e: Exception) {
             screenCallback = null; cb(null)
         }
