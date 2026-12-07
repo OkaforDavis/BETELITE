@@ -55,6 +55,7 @@ class NativeBridge(private val a: MainActivity) {
         put("deviceKey", Prefs.deviceKey(a) ?: "")
         put("brand", Build.MANUFACTURER)
         put("screenStream", Build.VERSION.SDK_INT >= 23) // can stream the screen (Go live → Screen)
+        put("faceCam", true) // Screen + face camera (app 1.3+)
         put("live", LiveStream.streamId ?: "")
     }.toString()
 
@@ -171,21 +172,31 @@ class NativeBridge(private val a: MainActivity) {
      * prompt, then streams. Answers true when live.
      */
     @JavascriptInterface
-    fun startScreenStream(id: String, url: String, token: String, streamId: String, appKey: String, title: String) = ui.execute {
-        if (LiveStream.isLive && LiveStream.streamId == streamId) { resolve(id, true, "true"); return@execute }
-        a.askPermissions(arrayOf(Manifest.permission.RECORD_AUDIO)) { got ->
+    fun startScreenStream(id: String, url: String, token: String, streamId: String, appKey: String, title: String) =
+        startScreenStream(id, url, token, streamId, appKey, title, false)
+
+    /** camera = also show the player's face in a bubble. Answers {"camera": true/false}. */
+    @JavascriptInterface
+    fun startScreenStream(id: String, url: String, token: String, streamId: String, appKey: String, title: String, camera: Boolean) = ui.execute {
+        if (LiveStream.isLive && LiveStream.streamId == streamId) { resolve(id, true, """{"camera":$camera}"""); return@execute }
+        val perms = if (camera) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA) else arrayOf(Manifest.permission.RECORD_AUDIO)
+        a.askPermissions(perms) { got ->
             if (got[Manifest.permission.RECORD_AUDIO] != true) {
                 resolve(id, false, JSONObject.quote("Allow the microphone so viewers can hear you and your game. Open app settings → Permissions → Microphone."))
                 return@askPermissions
             }
             a.askScreen { data ->
                 if (data == null) { resolve(id, false, JSONObject.quote("cancelled")); return@askScreen }
-                LiveStream.start(a, url, token, data, streamId, appKey, title) { err ->
-                    if (err == null) resolve(id, true, "true") else resolve(id, false, JSONObject.quote(err))
+                val cam = camera && got[Manifest.permission.CAMERA] == true
+                LiveStream.start(a, url, token, data, streamId, appKey, title, cam) { err ->
+                    if (err == null) resolve(id, true, """{"camera":$cam}""") else resolve(id, false, JSONObject.quote(err))
                 }
             }
         }
     }
+
+    @JavascriptInterface
+    fun setStreamCamera(on: Boolean) = ui.execute { LiveStream.setCamera(a, on) }
 
     @JavascriptInterface
     fun stopScreenStream() = ui.execute { LiveStream.stop(a, notifyServer = true) }
