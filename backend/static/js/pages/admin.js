@@ -406,19 +406,27 @@ async function tournaments(body, redraw) {
 }
 
 async function users(body) {
-  body.innerHTML = String(html`<form id="us" class="row"><input class="input grow" name="q" placeholder="Search email, name or ID" aria-label="Search users"><button class="btn secondary">${ic('search')}</button></form><div id="res" style="margin-top:14px"></div>`);
+  body.innerHTML = String(html`<form id="us" class="row" role="search"><input class="input grow" name="q" placeholder="Name, email, game ID or user ID" aria-label="Search players" autocomplete="off" spellcheck="false">
+      <button class="btn secondary" aria-label="Search">${ic('search')}</button></form>
+    <div class="chips" style="margin-top:10px" id="us-sort">${[['', 'Best match'], ['new', 'Newest'], ['balance', 'Highest balance'], ['name', 'A–Z']].map(([k, l]) => html`<button type="button" class="chip ${k === '' ? 'active' : ''}" data-sort="${k}">${l}</button>`)}</div>
+    <div id="us-count" class="tiny faint" style="margin-top:8px"></div><div id="res" style="margin-top:8px"></div>`);
   const res = body.querySelector('#res');
-  body.querySelector('#us').onsubmit = async (e) => {
-    e.preventDefault();
-    const { users: list } = await get('/admin/users?q=' + encodeURIComponent(new FormData(e.target).get('q')));
-    res.innerHTML = String(list.length ? html`<div class="list">${list.map((u) => html`<div class="list-row">
+  const form = body.querySelector('#us');
+  let sort = '', list = [], total = 0, seq = 0;
+  const row = (u) => html`<div class="list-row">
       ${avatar(u.username, u.avatarUrl, "sm")}
-      <a class="grow" href="/admin/users/${u.id}" style="color:inherit;min-width:0"><div class="h3">${u.username}${u.isAdmin ? ' (admin)' : ''} ${ic('chevronRight')}</div><div class="small muted ellipsis">${u.email}</div><div class="tiny faint">${u.id}</div></a>
-      <div style="text-align:right"><b class="num">${money(u.balance, u.currency)}</b><br>${can('money') ? html`<button class="link-btn small" data-adj="${u.id}" data-cur="${u.currency}">Adjust</button>` : ''}${u.avatarUrl ? html`<br><button class="link-btn small danger-text" data-unphoto="${u.id}">Remove photo</button>` : ""}</div></div>`)}</div>`
-      : html`<div class="card flat">${empty('search', 'No users found', 'Try another search.')}</div>`);
+      <a class="grow" href="/admin/users/${u.id}" style="color:inherit;min-width:0"><div class="h3 ellipsis">${u.username}${u.isAdmin ? ' (admin)' : ''}</div><div class="small muted ellipsis">${u.email}</div><div class="tiny faint ellipsis">Joined ${timeAgo(u.createdAt)}</div></a>
+      <div style="text-align:right;flex-shrink:0"><b class="num">${money(u.balance, u.currency)}</b><br>${can('money') ? html`<button class="link-btn small" data-adj="${u.id}" data-cur="${u.currency}">Adjust</button>` : ''}${u.avatarUrl ? html`<br><button class="link-btn small danger-text" data-unphoto="${u.id}">Remove photo</button>` : ""}</div></div>`;
+  const draw = () => {
+    const q = form.q.value.trim();
+    body.querySelector('#us-count').textContent = total ? `${total} player${total === 1 ? '' : 's'}${q ? ` matching "${q}"` : ''}` : '';
+    res.innerHTML = String(list.length ? html`<div class="list">${list.map(row)}</div>
+      ${list.length < total ? html`<button class="btn secondary block" id="us-more" style="margin-top:12px">Show more (${total - list.length} left)</button>` : ''}`
+      : html`<div class="card flat">${empty('search', 'No players found', 'Try fewer letters, or search an email or game ID.')}</div>`);
+    res.querySelector('#us-more')?.addEventListener('click', (e) => busy(e.currentTarget, () => load(true)));
     res.querySelectorAll("[data-unphoto]").forEach((b) => (b.onclick = async () => {
       if (await confirmSheet({ title: "Remove this photo?", message: "The player is notified and can upload a different one.", confirm: "Remove photo", danger: true }))
-        busy(b, async () => { await del("/admin/users/" + b.dataset.unphoto + "/avatar"); toast("Photo removed"); body.querySelector("#us").requestSubmit(); });
+        busy(b, async () => { await del("/admin/users/" + b.dataset.unphoto + "/avatar"); toast("Photo removed"); load(); });
     }));
     res.querySelectorAll('[data-adj]').forEach((b) => (b.onclick = () => {
       sheet(String(html`${sheetHead('Adjust balance')}<form id="adj">
@@ -431,13 +439,32 @@ async function users(body) {
             const f = new FormData(ev.target);
             busy(ev.target.querySelector('button'), async () => {
               await post('/admin/balance', { userId: b.dataset.adj, amount: Math.round(parseFloat(f.get('amt')) * 100), reason: f.get('reason') });
-              close(); toast('Balance adjusted'); body.querySelector('#us').requestSubmit();
+              close(); toast('Balance adjusted'); load();
             });
           };
         },
       });
     }));
   };
+  // more = add the next page; otherwise start again (new text or sort).
+  const load = async (more = false) => {
+    const mine = ++seq;
+    const q = form.q.value.trim();
+    const d = await get(`/admin/users?q=${encodeURIComponent(q)}&sort=${sort}&offset=${more ? list.length : 0}`);
+    if (mine !== seq) return; // a newer search started while this one was loading
+    list = more ? [...list, ...d.users] : d.users;
+    total = d.total ?? list.length;
+    draw();
+  };
+  let timer;
+  form.q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
+  form.onsubmit = (e) => { e.preventDefault(); clearTimeout(timer); load(); };
+  body.querySelectorAll('[data-sort]').forEach((b) => (b.onclick = () => {
+    sort = b.dataset.sort;
+    body.querySelectorAll('[data-sort]').forEach((x) => x.classList.toggle('active', x === b));
+    load();
+  }));
+  load();
 }
 
 async function ocr(body) {

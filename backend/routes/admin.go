@@ -97,9 +97,27 @@ func SetupAdminRoutes(api fiber.Router) {
 
 	// Find users by email / username (for balance adjustments and support).
 	admin.Get("/users", middleware.RequirePerm(services.PermUsers), func(c *fiber.Ctx) error {
-		q := "%" + strings.ToLower(strings.TrimSpace(c.Query("q"))) + "%"
+		// Search as you type: names starting with the text come first, then
+		// names, emails and game IDs containing it. Empty search lists everyone.
+		raw := strings.TrimSpace(c.Query("q"))
+		esc := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(raw))
+		order := map[string]string{
+			"balance": "balance DESC, created_at DESC",
+			"name":    "lower(username), created_at DESC",
+		}[c.Query("sort")]
+		if order == "" {
+			order = "created_at DESC"
+		}
+		if raw != "" && c.Query("sort") == "" {
+			order = "(lower(username) LIKE $2 || '%') DESC, " + order
+		}
+		offset := max(c.QueryInt("offset"), 0)
+		where := `deleted_at IS NULL AND ($1 = '' OR lower(username) LIKE '%' || $2 || '%' OR lower(email) LIKE '%' || $2 || '%' OR id = $1
+			OR EXISTS (SELECT 1 FROM game_profiles g WHERE g.user_id = users.id AND (lower(g.gamertag) LIKE '%' || $2 || '%' OR lower(COALESCE(g.ingame_id,'')) LIKE '%' || $2 || '%')))`
+		var total int
+		db.Pool.QueryRow(c.Context(), "SELECT COUNT(*) FROM users WHERE "+where, raw, esc).Scan(&total)
 		rows, err := db.Pool.Query(c.Context(), `SELECT id, email, username, balance, COALESCE(currency,'NGN'), is_admin, created_at, COALESCE(avatar_url,'') FROM users
-			WHERE deleted_at IS NULL AND (lower(email) LIKE $1 OR lower(username) LIKE $1 OR id = $2) ORDER BY created_at DESC LIMIT 25`, q, c.Query("q"))
+			WHERE `+where+` ORDER BY `+order+` LIMIT 30 OFFSET $3`, raw, esc, offset)
 		if err != nil {
 			return fail(c, err)
 		}
@@ -114,7 +132,7 @@ func SetupAdminRoutes(api fiber.Router) {
 				list = append(list, fiber.Map{"id": id, "email": email, "username": name, "balance": bal, "currency": cur, "isAdmin": isAdmin, "createdAt": at, "avatarUrl": avatar})
 			}
 		}
-		return utils.SendSuccess(c, fiber.Map{"users": list})
+		return utils.SendSuccess(c, fiber.Map{"users": list, "total": total})
 	})
 
 	// Manual balance correction (always logged with the admin and reason).
