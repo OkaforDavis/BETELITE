@@ -231,6 +231,28 @@ func SetupAdminRoutes(api fiber.Router) {
 		return utils.SendSuccess(c, fiber.Map{"withdrawals": list})
 	})
 
+	// The server's public address(es) for Flutterwave's IP whitelist.
+	admin.Get("/server-ips", middleware.RequirePerm(services.PermWithdrawals), func(c *fiber.Ctx) error {
+		current, list, err := services.ServerIPs(c.Context())
+		if err != nil {
+			return fail(c, err)
+		}
+		if list == nil {
+			list = []services.ServerIP{}
+		}
+		return utils.SendSuccess(c, fiber.Map{"current": current, "ips": list})
+	})
+	admin.Post("/server-ips/:ip/added", middleware.RequirePerm(services.PermWithdrawals), func(c *fiber.Ctx) error {
+		var in struct {
+			Added bool `json:"added"`
+		}
+		c.BodyParser(&in)
+		if err := services.MarkServerIPAdded(c.Context(), c.Params("ip"), in.Added); err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{})
+	})
+
 	admin.Post("/withdrawals/:id/approve", middleware.RequirePerm(services.PermWithdrawals), func(c *fiber.Ctx) error {
 		if !middleware.HasPerm(c, services.PermMoney) {
 			if err := services.CheckWithdrawalLimit(c.Context(), c.Params("id")); err != nil {

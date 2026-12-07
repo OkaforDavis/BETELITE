@@ -594,6 +594,25 @@ var migrations = []string{
 		last_seen TIMESTAMPTZ NOT NULL DEFAULT NOW()
 	);
 	CREATE INDEX IF NOT EXISTS device_tokens_user ON device_tokens (user_id);`,
+
+	// 30: the public addresses the server has sent from (Flutterwave's
+	// transfer whitelist), which update used each one, and transfer results.
+	`CREATE TABLE IF NOT EXISTS server_ips (
+		ip TEXT PRIMARY KEY,
+		first_seen TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		last_seen TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		versions TEXT[] NOT NULL DEFAULT '{}',
+		ok INT NOT NULL DEFAULT 0,
+		refused INT NOT NULL DEFAULT 0,
+		added BOOLEAN NOT NULL DEFAULT FALSE
+	);
+	CREATE TABLE IF NOT EXISTS server_ip_events (
+		id BIGSERIAL PRIMARY KEY,
+		ip TEXT NOT NULL,
+		version TEXT NOT NULL DEFAULT '',
+		event TEXT NOT NULL,
+		at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	);`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.

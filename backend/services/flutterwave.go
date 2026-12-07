@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -55,18 +57,35 @@ func flutterwave(ctx context.Context, method, path string, body any, out any) er
 	}
 	req.Header.Set("Authorization", "Bearer "+config.Cfg.FlutterwaveSecretKey)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "CrestArena/1.0 (+https://crestarena.com)")
 	resp, err := flutterwaveHTTP.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var env struct {
 		Status  string          `json:"status"`
 		Message string          `json:"message"`
 		Data    json.RawMessage `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
+	if err := json.Unmarshal(raw, &env); err != nil {
+		snippet := strings.Join(strings.Fields(string(raw)), " ")
+		if len(snippet) > 160 {
+			snippet = snippet[:160]
+		}
+		log.Printf("[FLUTTERWAVE] %s %s: %d %s", method, path, resp.StatusCode, snippet)
+		if resp.StatusCode == http.StatusForbidden {
+			return errFlutterwaveForbidden
+		}
 		return fmt.Errorf("flutterwave %s: bad response (%d)", path, resp.StatusCode)
+	}
+	if resp.StatusCode == http.StatusForbidden && env.Status != "success" {
+		log.Printf("[FLUTTERWAVE] %s %s: 403 %s", method, path, env.Message)
+		if strings.Contains(strings.ToLower(env.Message), "ip") || strings.Contains(strings.ToLower(env.Message), "whitelist") {
+			return errFlutterwaveForbidden
+		}
 	}
 	if env.Status != "success" {
 		return &UserError{Status: 400, Msg: env.Message}
@@ -172,9 +191,36 @@ func FlutterwaveResolve(ctx context.Context, accountNumber, bankCode string) (st
 	return d.AccountName, err
 }
 
+// errFlutterwaveForbidden: Flutterwave refused the request at the door,
+// almost always because this server's address isn't on the IP whitelist.
+var errFlutterwaveForbidden = errors.New("flutterwave refused this server (403)")
+
 // FlutterwavePayout sends a transfer; the result arrives by webhook
 // (transfer.completed) with our reference. Returns Flutterwave's transfer ID.
+// A refusal at the door (403) is tried once more on a fresh connection, which
+// is safe: Flutterwave rejects a second transfer with the same reference.
 func FlutterwavePayout(ctx context.Context, currency, name, accountNumber, bankCode string, amount int64, reference, narration string) (string, error) {
+	id, err := flutterwavePayoutOnce(ctx, currency, name, accountNumber, bankCode, amount, reference, narration)
+	if errors.Is(err, errFlutterwaveForbidden) {
+		flutterwaveHTTP.CloseIdleConnections()
+		time.Sleep(2 * time.Second)
+		id, err = flutterwavePayoutOnce(ctx, currency, name, accountNumber, bankCode, amount, reference, narration)
+	}
+	if errors.Is(err, errFlutterwaveForbidden) {
+		ip := noteTransfer(ctx, true)
+		if ip == "" {
+			ip = "this server's address"
+		}
+		return "", &UserError{Status: 400, Msg: "Flutterwave refused the transfer because the server sent it from " + ip +
+			", which isn't on your IP whitelist. Add " + ip + " in Flutterwave → Settings → IP Whitelisting, then approve again. Or pay by bank transfer and use \"Mark as paid\"."}
+	}
+	if err == nil {
+		noteTransfer(ctx, false)
+	}
+	return id, err
+}
+
+func flutterwavePayoutOnce(ctx context.Context, currency, name, accountNumber, bankCode string, amount int64, reference, narration string) (string, error) {
 	var d struct {
 		ID     int64  `json:"id"`
 		Status string `json:"status"`

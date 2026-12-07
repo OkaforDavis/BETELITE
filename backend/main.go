@@ -62,6 +62,7 @@ func main() {
 	}
 	ws.DisplayName = func(uid string) string { return services.Username(context.Background(), uid) }
 	ws.OnOnline = services.OnUserOnline
+	go services.CheckServerIPOnStart() // which address this update sends from (Flutterwave whitelist)
 	ws.CanChat = func(uid, room string) bool {
 		if !strings.HasPrefix(room, "stream:") {
 			return true // match rooms: opponents can always talk

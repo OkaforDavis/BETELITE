@@ -887,3 +887,7 @@ img { -webkit-user-drag: none; }
   .appbar .ch-chip { display: none; }
   .appbar .balance-pill { padding-left: 10px; padding-right: 10px; font-size: 14px; }
 }
+/* Admin: server address card */
+#srv-ip summary { list-style: none; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+#srv-ip summary::-webkit-details-marker { display: none; }
+#srv-ip .h3 { display: flex; align-items: center; gap: 8px; }

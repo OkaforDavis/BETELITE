@@ -1,6 +1,6 @@
 import { get, post, del, upload, api } from '../api.js';
 import { store, gameName, can } from '../store.js';
-import { html, ic, avatar, money, timeAgo, empty, skeleton, sheet, sheetHead, busy, toast, confirmSheet, statusBadge, scoreLine } from '../ui.js';
+import { html, ic, avatar, money, timeAgo, empty, skeleton, sheet, sheetHead, busy, toast, confirmSheet, statusBadge, scoreLine, copyText } from '../ui.js';
 import { sk } from '../skeletons.js';
 import { gameChips, loadEvidence, evidenceGallery, bindEvidence } from '../components.js';
 import { adminSponsors } from '../sponsors.js';
@@ -109,10 +109,42 @@ async function review(body, redraw) {
 let wdStatus = 'pending';
 const WD_TABS = [['pending', 'Waiting'], ['processing', 'Sending'], ['paid', 'Paid'], ['reversed', 'Returned'], ['failed', 'Failed']];
 
+// The server's address for Flutterwave's IP whitelist: which one it uses now,
+// and which past addresses worked (✓) or were refused (✗).
+function serverIPCard(d) {
+  if (!d) return '';
+  const cur = d.ips.find((x) => x.current) || { ip: d.current, ok: 0, refused: 0, added: false, versions: [] };
+  const known = cur.ok > 0 || cur.added;
+  const state = (x) => (x.refused > 0 && !x.ok && !x.added ? html`<span class="badge danger">✗ Refused</span>` : x.ok > 0 ? html`<span class="badge brand">✓ Worked</span>` : x.added ? html`<span class="badge brand">Added</span>` : html`<span class="badge warn">Not added?</span>`);
+  return html`<div class="card ${known ? 'flat' : 'highlight'}" id="srv-ip" style="margin-bottom:14px">
+    <div class="row between" style="gap:8px"><div class="h3">${ic('shield')} Server address for Flutterwave</div>${d.current ? state(cur) : ''}</div>
+    ${d.current ? html`<div class="row" style="gap:10px;margin-top:10px">
+        <code class="h2 num grow" style="font-size:20px">${d.current}</code>
+        <button class="btn secondary sm" data-copy-ip="${d.current}">${ic('copy')} Copy</button></div>
+      <p class="small muted" style="margin-top:6px">${known ? 'Transfers from this address are allowed.' : html`<b>Add this address</b> in Flutterwave → Settings → IP Whitelisting, otherwise transfers fail with 403.`}</p>
+      ${!cur.added ? html`<button class="btn ${known ? 'ghost' : 'primary'} sm" style="margin-top:8px" data-added-ip="${d.current}">${ic('check')} I've added it</button>` : ''}`
+      : html`<p class="small muted" style="margin-top:6px">Couldn't look up the address right now. Try again in a minute.</p>`}
+    ${d.ips.length > 1 || (d.ips.length && !d.ips[0].current) ? html`<details style="margin-top:12px"><summary class="small">${ic('chevronDown')} Addresses used before (${d.ips.length})</summary>
+      <div class="list" style="margin-top:8px">${d.ips.map((x) => html`<div class="list-row" style="gap:8px">
+        <div class="grow" style="min-width:0"><div class="small"><b class="num">${x.ip}</b>${x.current ? ' · now' : ''}</div>
+          <div class="tiny faint">Last used ${timeAgo(x.lastSeen)} · ${x.versions.length} update${x.versions.length === 1 ? '' : 's'} · ${x.ok} sent · ${x.refused} refused</div></div>
+        ${state(x)}<button class="btn ghost sm" data-copy-ip="${x.ip}" aria-label="Copy ${x.ip}">${ic('copy')}</button></div>`)}</div>
+      <p class="tiny faint" style="margin-top:8px">Render sends from a shared pool of 512 addresses and usually picks a new one when the app updates. Add each new one when it appears.</p></details>` : ''}
+  </div>`;
+}
+
 async function withdrawals(body, redraw) {
-  const [{ withdrawals: list }, bal] = await Promise.all([get('/admin/withdrawals?status=' + wdStatus), can('money') ? get('/admin/payout-balances').catch(() => null) : null]);
-  const seg = html`<div class="chips" style="margin-bottom:12px">${WD_TABS.map(([k, l]) => html`<button class="chip ${k === wdStatus ? 'active' : ''}" data-wds="${k}">${l}</button>`)}</div>`;
-  const bindSeg = () => body.querySelectorAll('[data-wds]').forEach((b) => (b.onclick = () => { wdStatus = b.dataset.wds; redraw(); }));
+  const [{ withdrawals: list }, bal, ips] = await Promise.all([get('/admin/withdrawals?status=' + wdStatus), can('money') ? get('/admin/payout-balances').catch(() => null) : null,
+    get('/admin/server-ips').catch(() => null)]);
+  const seg = html`${serverIPCard(ips)}<div class="chips" style="margin-bottom:12px">${WD_TABS.map(([k, l]) => html`<button class="chip ${k === wdStatus ? 'active' : ''}" data-wds="${k}">${l}</button>`)}</div>`;
+  const bindSeg = () => {
+    body.querySelectorAll('[data-wds]').forEach((b) => (b.onclick = () => { wdStatus = b.dataset.wds; redraw(); }));
+    body.querySelectorAll('[data-copy-ip]').forEach((b) => (b.onclick = () => copyText(b.dataset.copyIp, 'Copied ' + b.dataset.copyIp)));
+    body.querySelectorAll('[data-added-ip]').forEach((b) => (b.onclick = () => busy(b, async () => {
+      await post(`/admin/server-ips/${encodeURIComponent(b.dataset.addedIp)}/added`, { added: true });
+      toast('Saved. Transfers from ' + b.dataset.addedIp + ' should now go through.'); redraw();
+    })));
+  };
   if (wdStatus !== 'pending') {
     body.innerHTML = String(html`${seg}${list.length ? html`<div class="stack">${list.map((w) => html`<div class="card">
       <div class="row between"><div class="h2 num">${money(w.payout ?? w.amount, w.currency)}</div><span class="small faint">${timeAgo(w.createdAt)}</span></div>

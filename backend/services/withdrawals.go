@@ -92,6 +92,9 @@ func ApproveWithdrawal(ctx context.Context, id, adminID string) error {
 		// exact words: they say what to fix (balance, compliance, OTP, ...).
 		db.Pool.Exec(ctx, "UPDATE withdrawals SET status = 'pending', updated_at = NOW() WHERE id = $1 AND status = 'processing'", id)
 		log.Printf("[WITHDRAWALS] %s refused %s (%d %s): %v", provider, id, amount-fee, currency, err)
+		if strings.Contains(err.Error(), "IP whitelist") {
+			return userErr(502, "%v", err) // already says which address to add
+		}
 		hint := ""
 		switch msg := strings.ToLower(err.Error()); {
 		case strings.Contains(msg, "starter"):
