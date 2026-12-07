@@ -53,6 +53,7 @@ func runAutomation(hub *ws.Hub, cfg AutomationConfig) {
 	ctx := context.Background()
 	ReconcileDeposits(ctx)
 	alertStuckWithdrawals(ctx)
+	checkSendingWithdrawals(ctx)
 	RemindExpiringMemberships(ctx)
 	purgeOldEvidence(ctx)
 	purgeOldChat(ctx)

@@ -124,6 +124,11 @@ func CheckServerIPOnStart() {
 func alertNewIP(ctx context.Context, ip string) {
 	title := "Add " + ip + " to Flutterwave"
 	msg := "After this update the server sends from " + ip + ". Add it in Flutterwave → Settings → IP Whitelisting before anyone withdraws, then tap \"I've added it\" in Admin → Withdrawals."
+	alertPayoutAdmins(ctx, title, msg)
+}
+
+// alertPayoutAdmins tells the owner and every admin who handles withdrawals.
+func alertPayoutAdmins(ctx context.Context, title, msg string) {
 	NotifyAdmins(ctx, PermWithdrawals, title, msg)
 	if config.Cfg.AdminEmail != "" {
 		var owner string

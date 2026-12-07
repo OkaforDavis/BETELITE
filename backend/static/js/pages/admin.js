@@ -133,10 +133,49 @@ function serverIPCard(d) {
   </div>`;
 }
 
+// Are payout results reaching us? Each provider's webhook, plus the server's own checks.
+const WEBHOOK_HELP = {
+  flutterwave: 'Flutterwave → Settings → Webhooks: URL <code style="word-break:break-all">https://crestarena.com/api/payments/flutterwave/webhook</code>, Secret hash = the same text as FLUTTERWAVE_WEBHOOK_HASH in Render, and tick the transfer and charge events.',
+  paystack: 'Paystack → Settings → API Keys & Webhooks: Live Webhook URL <code style="word-break:break-all">https://crestarena.com/api/payments/webhook</code>.',
+};
+function payoutHealthCard(d) {
+  if (!d) return '';
+  const { health: h } = d;
+  const providers = [['flutterwave', 'Flutterwave', d.flutterwave], ['paystack', 'Paystack', d.paystack]].filter((x) => x[2]);
+  if (!providers.length) return '';
+  const rows = providers.map(([key, name]) => {
+    const w = h.webhooks.find((x) => x.provider === key);
+    return html`<div class="list-row" style="gap:8px;align-items:flex-start">
+      <div class="grow" style="min-width:0"><div class="small"><b>${name}</b></div>
+        ${w ? html`<div class="tiny faint">Last message ${timeAgo(w.lastAt)} (${w.lastEvent}) · ${w.count} received</div>`
+          : html`<div class="tiny faint">No message received yet. To get results instantly: ${html([WEBHOOK_HELP[key]])}</div>`}</div>
+      ${w ? html`<span class="badge brand">✓ Connected</span>` : html`<span class="badge warn">Not set up?</span>`}</div>`;
+  });
+  return html`<div class="card flat" style="margin-bottom:14px">
+    <div class="row between" style="gap:8px"><div class="h3 row" style="gap:8px">${ic('check')}<span>Payment confirmations</span></div>
+      ${h.sending ? html`<span class="badge warn">${h.sending} sending</span>` : html`<span class="badge brand">All settled</span>`}</div>
+    <div class="list" style="margin-top:8px">${rows}</div>
+    <p class="tiny faint" style="margin-top:8px">The server also asks the provider itself every few minutes about every payout still sending, so each one ends as <b>Paid ✓</b> or <b>Failed</b> (money back to the player) even if a message is lost.${h.oldest ? ' Oldest still sending: ' + timeAgo(h.oldest) + '.' : ''}</p></div>`;
+}
+
+// What the provider says about one payout.
+function payoutStatus(w) {
+  const who = w.provider === 'paystack' ? 'Paystack' : 'Flutterwave';
+  if (w.status === 'paid') {
+    if (w.confirmedVia === 'admin') return html`<div class="notice"><div class="small">✓ Marked paid by an admin ${w.confirmedAt ? timeAgo(w.confirmedAt) : ''}</div></div>`;
+    if (w.confirmedAt) return html`<div class="notice brand"><div class="small">✓ <b>Money arrived.</b> Confirmed by ${who} ${timeAgo(w.confirmedAt)}${w.confirmedVia === 'check' ? ' (server check)' : ''}.</div></div>`;
+    return html`<div class="tiny faint" style="margin-top:6px">Paid before confirmations were tracked. Tap Check now to ask ${who}.</div>`;
+  }
+  if (w.status === 'processing') return html`<div class="notice warn"><div class="small"><b>Sending.</b> ${w.providerStatus ? html`${who} says <b>${w.providerStatus}</b>${w.providerMessage ? ': ' + w.providerMessage : ''}.` : html`Waiting for ${who}'s answer.`}
+    ${w.checkedAt ? html` Checked ${timeAgo(w.checkedAt)}.` : ''} Started ${timeAgo(w.updatedAt)}.</div></div>`;
+  if (w.status === 'failed' || w.status === 'reversed') return html`<div class="notice danger"><div class="small">✗ ${w.status === 'reversed' ? 'Sent back by the bank' : 'Failed'}${w.providerMessage ? ': ' + w.providerMessage : ''}. The money went back to the player's wallet.</div></div>`;
+  return '';
+}
+
 async function withdrawals(body, redraw) {
-  const [{ withdrawals: list }, bal, ips] = await Promise.all([get('/admin/withdrawals?status=' + wdStatus), can('money') ? get('/admin/payout-balances').catch(() => null) : null,
-    get('/admin/server-ips').catch(() => null)]);
-  const seg = html`${serverIPCard(ips)}<div class="chips" style="margin-bottom:12px">${WD_TABS.map(([k, l]) => html`<button class="chip ${k === wdStatus ? 'active' : ''}" data-wds="${k}">${l}</button>`)}</div>`;
+  const [{ withdrawals: list }, bal, ips, health] = await Promise.all([get('/admin/withdrawals?status=' + wdStatus), can('money') ? get('/admin/payout-balances').catch(() => null) : null,
+    get('/admin/server-ips').catch(() => null), get('/admin/payout-health').catch(() => null)]);
+  const seg = html`${serverIPCard(ips)}${payoutHealthCard(health)}<div class="chips" style="margin-bottom:12px">${WD_TABS.map(([k, l]) => html`<button class="chip ${k === wdStatus ? 'active' : ''}" data-wds="${k}">${l}</button>`)}</div>`;
   const bindSeg = () => {
     body.querySelectorAll('[data-wds]').forEach((b) => (b.onclick = () => { wdStatus = b.dataset.wds; redraw(); }));
     body.querySelectorAll('[data-copy-ip]').forEach((b) => (b.onclick = () => copyText(b.dataset.copyIp, 'Copied ' + b.dataset.copyIp)));
@@ -144,13 +183,27 @@ async function withdrawals(body, redraw) {
       await post(`/admin/server-ips/${encodeURIComponent(b.dataset.addedIp)}/added`, { added: true });
       toast('Saved. Transfers from ' + b.dataset.addedIp + ' should now go through.'); redraw();
     })));
+    // Ask the provider right now.
+    body.querySelectorAll('[data-check]').forEach((b) => (b.onclick = () => busy(b, async () => {
+      const { check: r } = await post(`/admin/withdrawals/${b.dataset.check}/check`);
+      if (r.status === 'paid') toast(r.confirmedVia === 'admin' ? 'Marked paid by an admin.' : '✓ Confirmed: the money arrived.');
+      else if (r.status === 'failed' || r.status === 'reversed') toast('Failed' + (r.providerMessage ? ': ' + r.providerMessage : '') + '. The money went back to the player.', 'info');
+      else toast('Still sending. The provider says ' + (r.providerStatus || 'nothing yet') + '.', 'info');
+      redraw();
+    })));
   };
+  const balances = bal ? html`<div class="card" style="margin-bottom:12px"><div class="h3">Provider balances (transfers are paid from these)</div>
+    <div class="list" style="margin-top:8px">${[['Paystack', bal.paystack], ['Flutterwave', bal.flutterwave]].flatMap(([name, m]) => Object.entries(m || {}).map(([cur, b]) => [name + ' ' + cur, cur, b])).map(([label, cur, b]) => html`<div class="list-row"><div class="grow muted">${label}${b.error ? html` <span class="tiny danger-text">${b.error}</span>` : ''}</div>
+      <b class="num ${b.balance != null && b.balance < (bal.waiting?.[cur] || 0) ? 'danger-text' : ''}">${b.balance != null ? money(b.balance, cur) : '—'}</b><span class="tiny faint" style="margin-left:8px">waiting ${money(bal.waiting?.[cur] || 0, cur)}</span></div>`)}</div>
+    <p class="tiny faint" style="margin-top:8px">Automatic payouts: ${['NGN', 'GHS'].map((c) => `${c} up to ${bal.autoPayoutLimit?.[c] ? money(bal.autoPayoutLimit[c], c) : 'off'}`).join(' · ')} (AUTO_PAYOUT_LIMIT_NGN / _GHS in Render). The balance goes down when payouts leave and up when deposits arrive. If it is below "waiting", top up on the provider dashboard.</p></div>` : '';
   if (wdStatus !== 'pending') {
-    body.innerHTML = String(html`${seg}${list.length ? html`<div class="stack">${list.map((w) => html`<div class="card">
+    body.innerHTML = String(html`${seg}${balances}${list.length ? html`<div class="stack">${list.map((w) => html`<div class="card">
       <div class="row between"><div class="h2 num">${money(w.payout ?? w.amount, w.currency)}</div><span class="small faint">${timeAgo(w.createdAt)}</span></div>
       <div class="small" style="margin-top:8px"><b>${w.accountName}</b> · ${w.bankName} · ${w.accountNumber}</div>
       <div class="small muted">${w.username} (${w.email})</div>
       ${w.note ? html`<div class="tiny faint" style="margin-top:6px">${w.note}</div>` : ''}
+      <div style="margin-top:10px">${payoutStatus(w)}</div>
+      ${(wdStatus === 'processing' || wdStatus === 'paid') && w.confirmedVia !== 'admin' && w.provider ? html`<button class="btn secondary sm block" style="margin-top:10px" data-check="${w.id}">${ic('refresh')} Check now with ${w.provider === 'paystack' ? 'Paystack' : 'Flutterwave'}</button>` : ''}
       ${wdStatus === 'processing' || wdStatus === 'paid' ? html`<div class="grid-2" style="margin-top:12px">
         ${wdStatus === 'processing' ? html`<button class="btn secondary sm" data-manual="${w.id}">Mark paid</button>` : html`<span></span>`}
         ${can('money') ? html`<button class="btn danger sm" data-refund="${w.id}">Refund to wallet</button>` : html`<span></span>`}</div>` : ''}
@@ -181,10 +234,6 @@ async function withdrawals(body, redraw) {
     return;
   }
 
-  const balances = bal ? html`<div class="card" style="margin-bottom:12px"><div class="h3">Provider balances (transfers are paid from these)</div>
-    <div class="list" style="margin-top:8px">${[['Paystack', bal.paystack], ['Flutterwave', bal.flutterwave]].flatMap(([name, m]) => Object.entries(m || {}).map(([cur, b]) => [name + ' ' + cur, cur, b])).map(([label, cur, b]) => html`<div class="list-row"><div class="grow muted">${label}${b.error ? html` <span class="tiny danger-text">${b.error}</span>` : ''}</div>
-      <b class="num ${b.balance != null && b.balance < (bal.waiting?.[cur] || 0) ? 'danger-text' : ''}">${b.balance != null ? money(b.balance, cur) : '—'}</b><span class="tiny faint" style="margin-left:8px">waiting ${money(bal.waiting?.[cur] || 0, cur)}</span></div>`)}</div>
-    <p class="tiny faint" style="margin-top:8px">Automatic payouts: ${['NGN', 'GHS'].map((c) => `${c} up to ${bal.autoPayoutLimit?.[c] ? money(bal.autoPayoutLimit[c], c) : 'off'}`).join(' · ')} (AUTO_PAYOUT_LIMIT_NGN / _GHS in Render). If the balance is below "waiting", top up on the Paystack dashboard (Balance → Top up).</p></div>` : '';
   if (!list.length) { body.innerHTML = String(html`${seg}${balances}<div class="card flat">${empty('bank', 'No pending withdrawals', 'New requests appear here for approval.')}</div>`); bindSeg(); return; }
   body.innerHTML = String(html`${seg}${balances}<div class="stack">${list.map((w) => html`<div class="card">
     <div class="row between"><div><div class="h2 num">${money(w.payout ?? w.amount, w.currency)}</div>${w.fee ? html`<div class="tiny faint">${money(w.amount, w.currency)} minus ${money(w.fee, w.currency)} transfer fee</div>` : ""}</div><span class="small faint">${timeAgo(w.createdAt)}</span></div>

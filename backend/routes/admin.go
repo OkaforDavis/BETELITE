@@ -212,7 +212,8 @@ func SetupAdminRoutes(api fiber.Router) {
 			order = "w.updated_at DESC"
 		}
 		rows, err := db.Pool.Query(c.Context(), `SELECT w.id, w.user_id, COALESCE(u.username,''), COALESCE(u.email,''), w.amount, w.fee, w.currency,
-			COALESCE(w.bank_name,''), w.account_number, COALESCE(w.account_name,''), w.status, COALESCE(w.note,''), w.created_at
+			COALESCE(w.bank_name,''), w.account_number, COALESCE(w.account_name,''), w.status, COALESCE(w.note,''), w.created_at,
+			w.provider, w.provider_status, w.provider_message, w.checked_at, w.confirmed_at, w.confirmed_via, w.updated_at
 			FROM withdrawals w LEFT JOIN users u ON u.id = w.user_id WHERE w.status = $1 ORDER BY `+order+` LIMIT 100`, status)
 		if err != nil {
 			return fail(c, err)
@@ -220,15 +221,35 @@ func SetupAdminRoutes(api fiber.Router) {
 		defer rows.Close()
 		list := []fiber.Map{}
 		for rows.Next() {
-			var id, uid, name, email, cur, bank, acct, acctName, st, note string
+			var id, uid, name, email, cur, bank, acct, acctName, st, note, provider, pStatus, pMsg, via string
 			var amount, fee int64
-			var at time.Time
-			if rows.Scan(&id, &uid, &name, &email, &amount, &fee, &cur, &bank, &acct, &acctName, &st, &note, &at) == nil {
+			var at, updated time.Time
+			var checked, confirmed *time.Time
+			if rows.Scan(&id, &uid, &name, &email, &amount, &fee, &cur, &bank, &acct, &acctName, &st, &note, &at,
+				&provider, &pStatus, &pMsg, &checked, &confirmed, &via, &updated) == nil {
 				list = append(list, fiber.Map{"id": id, "userId": uid, "username": name, "email": email, "amount": amount, "fee": fee, "payout": amount - fee, "currency": cur,
-					"bankName": bank, "accountNumber": acct, "accountName": acctName, "status": st, "note": note, "createdAt": at})
+					"bankName": bank, "accountNumber": acct, "accountName": acctName, "status": st, "note": note, "createdAt": at, "updatedAt": updated,
+					"provider": provider, "providerStatus": pStatus, "providerMessage": pMsg, "checkedAt": checked, "confirmedAt": confirmed, "confirmedVia": via})
 			}
 		}
 		return utils.SendSuccess(c, fiber.Map{"withdrawals": list})
+	})
+
+	// Ask Flutterwave/Paystack right now what happened to a payout.
+	admin.Post("/withdrawals/:id/check", middleware.RequirePerm(services.PermWithdrawals), func(c *fiber.Ctx) error {
+		r, err := services.CheckWithdrawal(c.Context(), c.Params("id"))
+		if err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"check": r})
+	})
+	// Are the providers' webhooks arriving, and how many payouts are still sending?
+	admin.Get("/payout-health", middleware.RequirePerm(services.PermWithdrawals), func(c *fiber.Ctx) error {
+		h, err := services.GetPayoutHealth(c.Context())
+		if err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"health": h, "flutterwave": services.FlutterwaveReady(), "paystack": services.PaystackSecret("NGN") != "" || services.PaystackSecret("GHS") != ""})
 	})
 
 	// The server's public address(es) for Flutterwave's IP whitelist.
