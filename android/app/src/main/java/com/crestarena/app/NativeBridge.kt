@@ -52,6 +52,7 @@ class NativeBridge(private val a: MainActivity) {
         put("battery", batteryOk())
         put("google", Push.hasGoogle(a) && BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotEmpty())
         put("token", Prefs.fcmToken(a) ?: "")
+        put("deviceKey", Prefs.deviceKey(a) ?: "")
         put("brand", Build.MANUFACTURER)
     }.toString()
 
@@ -72,6 +73,18 @@ class NativeBridge(private val a: MainActivity) {
             resolve(id, true, """{"kind":"socket"}""")
         }
     }
+
+    /** Private key the app uses for notification buttons (reply, I'm ready). */
+    @JavascriptInterface
+    fun setDeviceKey(key: String) = Prefs.setDeviceKey(a, key.ifEmpty { null })
+
+    /** Small buzz on important taps. */
+    @JavascriptInterface
+    fun haptic() = ui.execute { a.web.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
+
+    /** Number on the app icon (Honor/Huawei launchers; others show notification dots). */
+    @JavascriptInterface
+    fun setBadge(n: Int) = Badge.set(a, n)
 
     @JavascriptInterface
     fun setSocketKey(key: String) {
@@ -154,6 +167,8 @@ class NativeBridge(private val a: MainActivity) {
     @JavascriptInterface
     fun signOut() {
         Prefs.setSocketKey(a, null)
+        Prefs.setDeviceKey(a, null)
+        Badge.set(a, 0)
         ui.execute { BackupService.stop(a) }
         if (Push.firebaseReady) try { FirebaseMessaging.getInstance().deleteToken() } catch (_: Exception) {}
         Prefs.setFcmToken(a, null)

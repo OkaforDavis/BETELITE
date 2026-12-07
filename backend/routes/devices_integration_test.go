@@ -60,8 +60,23 @@ func TestAppDevices(t *testing.T) {
 		t.Fatalf("short token accepted: %d", code)
 	}
 	tok := "fcm-" + p + strings.Repeat("x", 40)
-	if code, out := call("POST", "/api/notifications/device", map[string]string{"kind": "fcm", "token": tok}); code != 200 {
-		t.Fatalf("fcm register: %d %v", code, out)
+	code0, out0 := call("POST", "/api/notifications/device", map[string]string{"kind": "fcm", "token": tok})
+	actKey, _ := out0["key"].(string)
+	if code0 != 200 || !strings.HasPrefix(actKey, "dk_") {
+		t.Fatalf("fcm register should return an action key: %d %v", code0, out0)
+	}
+	if services.DeviceUser(ctx, actKey) != uid {
+		t.Fatal("action key not linked to the player")
+	}
+	// Notification buttons: bad key, unknown link, real link to a missing match.
+	if code, _ := call("POST", "/api/device/act", map[string]string{"key": "dk_nope", "action": "reply", "url": "/messages/x", "text": "hi"}); code != 401 {
+		t.Fatalf("bad key: %d", code)
+	}
+	if code, _ := call("POST", "/api/device/act", map[string]string{"key": actKey, "action": "reply", "url": "/wallet", "text": "hi"}); code != 400 {
+		t.Fatalf("unknown link: %d", code)
+	}
+	if code, _ := call("POST", "/api/device/act", map[string]string{"key": actKey, "action": "ready", "url": "/match/nope", "text": ""}); code < 400 {
+		t.Fatalf("missing match accepted: %d", code)
 	}
 	code, out := call("POST", "/api/notifications/device", map[string]string{"kind": "socket"})
 	key, _ := out["key"].(string)
@@ -79,6 +94,7 @@ func TestAppDevices(t *testing.T) {
 	}
 	call("POST", "/api/notifications/device/remove", map[string]string{"token": tok})
 	call("POST", "/api/notifications/device/remove", map[string]string{"token": key})
+	call("POST", "/api/notifications/device/remove", map[string]string{"token": actKey})
 	if n := services.PushDevices(ctx, uid); n != 0 {
 		t.Fatalf("after remove PushDevices = %d", n)
 	}

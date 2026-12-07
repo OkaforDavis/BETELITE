@@ -167,6 +167,6 @@ func PushDevices(ctx context.Context, uid string) int {
 	}
 	var n int
 	db.Pool.QueryRow(ctx, `SELECT (SELECT COUNT(*) FROM push_subscriptions WHERE user_id = $1)
-		+ (SELECT COUNT(*) FROM device_tokens WHERE user_id = $1)`, uid).Scan(&n)
+		+ (SELECT COUNT(*) FROM device_tokens WHERE user_id = $1 AND kind IN ('fcm', 'socket'))`, uid).Scan(&n)
 	return n
 }

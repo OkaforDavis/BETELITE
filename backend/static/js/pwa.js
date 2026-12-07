@@ -1,7 +1,7 @@
 // Service worker, "new version" prompt, install prompt and Web Push.
 import { quietGet, quietPost, post, requestsInFlight } from './api.js';
 import { html, ic, sheet, sheetHead, toast, toastError } from './ui.js';
-import { inApp, nativeInfo, appAskNotifications, registerAppPush } from './native.js';
+import { inApp, nativeInfo, appAskNotifications, registerAppPush, appSetBadge } from './native.js';
 
 export const APP_VERSION = window.APP_VERSION || 'dev';
 export const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -326,6 +326,7 @@ export async function disablePush() {
 }
 
 export function setBadge(n) {
+  if (inApp) appSetBadge(n); // number on the Android app icon
   if ('setAppBadge' in navigator) {
     (n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
   }

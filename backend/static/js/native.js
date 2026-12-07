@@ -41,10 +41,12 @@ export async function registerAppPush(force = false) {
   if (!N || (registered && !force)) return null;
   try {
     const r = await call('pushToken');
-    if (r.kind === 'fcm' && r.token) await quietPost('/notifications/device', { kind: 'fcm', token: r.token });
-    else {
+    if (r.kind === 'fcm' && r.token) {
+      const { key } = await quietPost('/notifications/device', { kind: 'fcm', token: r.token });
+      if (key) try { N.setDeviceKey(key); } catch { /* app 1.0 */ } // lets notification buttons work
+    } else {
       const { key } = await quietPost('/notifications/device', { kind: 'socket' });
-      if (key) N.setSocketKey(key);
+      if (key) { N.setSocketKey(key); try { N.setDeviceKey(key); } catch { /* app 1.0 */ } }
     }
     registered = true;
     return r.kind;
@@ -53,13 +55,21 @@ export async function registerAppPush(force = false) {
 
 export async function appSignOut() {
   if (!N) return;
-  const { token } = nativeInfo();
-  if (token) await quietPost('/notifications/device/remove', { token }).catch(() => {});
+  const { token, deviceKey } = nativeInfo();
+  for (const t of [token, deviceKey]) if (t) await quietPost('/notifications/device/remove', { token: t }).catch(() => {});
   try { N.signOut(); } catch { /* old app */ }
   registered = false;
 }
 
 export const appRequestBattery = () => N?.requestBattery();
+export const appSetBadge = (n) => { try { N?.setBadge(n | 0); } catch { /* app 1.0 */ } };
+
+// A small buzz on the taps that matter (main buttons, tabs, chips), like a native app.
+if (N) {
+  document.addEventListener('click', (e) => {
+    if (e.target.closest?.('.btn.primary, .btn.danger, .tabbar a, .seg button, [data-haptic]')) { try { N.haptic(); } catch { /* app 1.0 */ } }
+  }, { capture: true, passive: true });
+}
 export const appNotificationSettings = () => N?.openNotificationSettings();
 export const appSettings = () => N?.openAppSettings();
 export const appPlaySound = (name) => N?.playSound(name || 'gling');

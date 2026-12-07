@@ -44,8 +44,8 @@ android {
         applicationId = "com.crestarena.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         buildConfigField("String", "SITE", "\"https://crestarena.com\"")
         buildConfigField("String", "FB_APP_ID", "\"${fb.appId}\"")
         buildConfigField("String", "FB_API_KEY", "\"${fb.apiKey}\"")

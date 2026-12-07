@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,10 +31,12 @@ var fcmClient *messaging.Client
 // SetFCM is called at startup once Firebase is ready.
 func SetFCM(c *messaging.Client) { fcmClient = c }
 
-const maxDevicesPerUser = 6
+const maxDevicesPerUser = 12 // rows: an install has a token and a key
 
 // RegisterDevice saves an app's FCM token, or (kind "socket") creates the key
-// the app's backup connection uses. It returns the key for "socket".
+// the app's backup connection uses. Every install also gets a private key it
+// uses to answer notifications (reply to a chat, "I'm ready") without the
+// website being open; it is returned for both kinds.
 func RegisterDevice(ctx context.Context, uid, kind, token string) (string, error) {
 	if db.Pool == nil {
 		return "", userErr(503, "Not available right now")
@@ -59,7 +63,14 @@ func RegisterDevice(ctx context.Context, uid, kind, token string) (string, error
 	if kind == "socket" {
 		return token, nil
 	}
-	return "", nil
+	// FCM installs get a separate key (kind "key") for notification actions.
+	b := make([]byte, 24)
+	rand.Read(b)
+	key := "dk_" + hex.EncodeToString(b)
+	if _, err := db.Pool.Exec(ctx, "INSERT INTO device_tokens (token, user_id, kind) VALUES ($1, $2, 'key')", key, uid); err != nil {
+		return "", err
+	}
+	return key, nil
 }
 
 // RemoveDevice forgets a device (on sign-out).
@@ -81,9 +92,10 @@ func appDevices(ctx context.Context, uid string) (fcm []string, sockets int) {
 	for rows.Next() {
 		var t, k string
 		if rows.Scan(&t, &k) == nil {
-			if k == "fcm" {
+			switch k {
+			case "fcm":
 				fcm = append(fcm, t)
-			} else {
+			case "socket":
 				sockets++
 			}
 		}
@@ -190,8 +202,39 @@ func DeviceUser(ctx context.Context, key string) string {
 		return ""
 	}
 	var uid string
-	db.Pool.QueryRow(ctx, "UPDATE device_tokens SET last_seen = NOW() WHERE token = $1 AND kind = 'socket' RETURNING user_id", key).Scan(&uid)
+	db.Pool.QueryRow(ctx, "UPDATE device_tokens SET last_seen = NOW() WHERE token = $1 AND kind IN ('socket', 'key') RETURNING user_id", key).Scan(&uid)
 	return uid
+}
+
+// DeviceAct runs a notification button tapped in the Android app: "reply"
+// sends text to the chat the notification came from, "ready" tells the match
+// opponent you're ready. url is the notification's link.
+func DeviceAct(ctx context.Context, key, action, link, text string) error {
+	uid := DeviceUser(ctx, key)
+	if uid == "" {
+		return userErr(401, "This phone is signed out. Open CrestArena and sign in again.")
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		return userErr(400, "Unknown chat")
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) != 2 {
+		return userErr(400, "Unknown chat")
+	}
+	switch {
+	case action == "ready" && parts[0] == "match":
+		_, err = PingOpponent(ctx, parts[1], uid)
+	case action == "reply" && parts[0] == "messages":
+		_, err = SendDM(ctx, uid, parts[1], text)
+	case action == "reply" && parts[0] == "tournaments":
+		_, err = SendCupChat(ctx, parts[1], uid, false, text)
+	case action == "reply" && parts[0] == "match":
+		_, err = SendChat(ctx, parts[1], uid, text)
+	default:
+		return userErr(400, "Unknown chat")
+	}
+	return err
 }
 
 // ServeDeviceSocket runs one app's backup connection until it drops.

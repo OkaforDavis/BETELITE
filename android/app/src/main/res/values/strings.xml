@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sc_match">My match</string>
+    <string name="sc_messages">Messages</string>
+    <string name="sc_cups">Tournaments</string>
+    <string name="sc_play">Play</string>
+</resources>
