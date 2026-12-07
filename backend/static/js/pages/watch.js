@@ -6,12 +6,18 @@ import { gameChips } from '../components.js';
 import { navigate } from '../router.js';
 import * as rt from '../realtime.js';
 import { tipButton, bindTipButtons } from '../tips.js';
-import { inApp, isAndroid, appCanStreamScreen, appStartScreenStream, appStopScreenStream } from '../native.js';
+import { inApp, isAndroid, appCanStreamScreen, appCanFaceCam, appStartScreenStream, appStopScreenStream, appSetStreamCamera } from '../native.js';
 
 const LIVEKIT_SRC = 'https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js';
 const browserScreen = !!navigator.mediaDevices?.getDisplayMedia && !/android|iphone|ipad/i.test(navigator.userAgent);
 const appScreen = appCanStreamScreen(); // the Android app streams the screen itself
 const canShareScreen = browserScreen || appScreen;
+const canBoth = browserScreen || appCanFaceCam(); // screen + face camera bubble
+const SRC_HINT = {
+  camera: '',
+  screen: appScreen ? 'After you tap Start, Android asks to record your screen. Tap <b>Start now</b>, then open your game. Stop any time from the notification.' : '',
+  both: appScreen ? 'Your game full screen, with your face in a small bubble. Android asks for the camera and to record your screen: allow both, then open your game. Hide your face any time from the notification.' : 'Your screen, with your face in a small bubble in the corner.',
+};
 const screenHint = () => canShareScreen ? '' : inApp
   ? 'Update the CrestArena app to stream your screen. Until then, use your camera.'
   : isAndroid ? "Phone browsers can't share the screen. Get the CrestArena app to stream your screen, or use your camera."
@@ -57,9 +63,10 @@ async function goLive() {
       <div class="field"><span class="label">Game</span><div id="g">${gameChips(game)}</div></div>
       <div class="field"><span class="label">Source</span><div class="seg" id="src">
         <button type="button" data-src="camera" class="active">${ic('camera')} Camera</button>
-        <button type="button" data-src="screen" ${canShareScreen ? '' : 'disabled'}>${ic('monitor')} Screen</button></div>
+        <button type="button" data-src="screen" ${canShareScreen ? '' : 'disabled'}>${ic('monitor')} Screen</button>
+        <button type="button" data-src="both" ${canBoth ? '' : 'disabled'}>${ic('users')} Both</button></div>
         ${canShareScreen ? '' : html`<p class="hint">${screenHint()}</p>`}
-        ${appScreen ? html`<p class="hint" id="src-hint" hidden>After you tap Start, Android asks to record your screen. Tap <b>Start now</b>, then open your game. Stop any time from the notification.</p>` : ''}</div>
+        <p class="hint" id="src-hint" hidden></p></div>
       <div class="sheet-actions"><button class="btn primary block" type="submit">${ic('radio')} Start streaming</button></div></form>`), {
     label: 'Go live',
     onMount(root, close) {
@@ -69,7 +76,7 @@ async function goLive() {
       root.querySelectorAll('[data-src]').forEach((b) => (b.onclick = () => {
         source = b.dataset.src;
         root.querySelectorAll('[data-src]').forEach((x) => x.classList.toggle('active', x === b));
-        const h = root.querySelector('#src-hint'); if (h) h.hidden = source !== 'screen';
+        const h = root.querySelector('#src-hint'); h.innerHTML = SRC_HINT[source] || ''; h.hidden = !h.innerHTML;
       }));
       root.querySelector('#gl').onsubmit = (e) => {
         e.preventDefault();
@@ -87,7 +94,7 @@ async function goLive() {
 async function room(view, id) {
   view.innerHTML = String(html`<div class="page">
     <a href="/watch" class="row small muted" style="gap:4px;margin-bottom:12px">${ic('chevronLeft')}Live</a>
-    <div class="video-wrap"><video id="video" playsinline autoplay muted></video></div>
+    <div class="video-wrap"><video id="video" playsinline autoplay muted></video><video id="face" class="facecam" playsinline autoplay muted hidden></video></div>
     <div class="row between" style="margin-top:12px"><div id="meta" class="grow"></div>
       <button class="btn secondary sm" id="unmute" hidden>${ic('zap')} Tap for sound</button>
       <button class="btn danger sm" id="end" hidden>End stream</button></div>
@@ -99,6 +106,8 @@ async function room(view, id) {
   </div>`);
 
   const video = view.querySelector('#video');
+  const face = view.querySelector('#face');
+  fitVideo(video);
   const chat = view.querySelector('#chat');
   let lk = null;
   let offApp = null;
@@ -113,23 +122,49 @@ async function room(view, id) {
     bindTipButtons(view.querySelector('#meta'));
 
     const source = sessionStorage.getItem('crestarena.stream-source') || 'camera';
-    if (isHost && source === 'screen' && appScreen) offApp = await appHost(view, id, s);
+    if (isHost && source !== 'camera' && appScreen) offApp = await appHost(view, id, s, source === 'both');
     else {
       const L = window.LivekitClient;
-      lk = new L.Room({ adaptiveStream: true, dynacast: true });
+      lk = new L.Room({ adaptiveStream: { pixelDensity: 'screen' }, dynacast: true });
+      // The game fills the player; the streamer's face (if any) sits in a bubble.
+      const tracks = { screen: null, camera: null };
+      const layout = () => {
+        const { screen, camera } = tracks;
+        if (screen) {
+          camera?.detach(video);
+          screen.attach(video);
+          if (camera) camera.attach(face);
+          face.hidden = !camera;
+        } else {
+          face.hidden = true;
+          camera?.detach(face);
+          camera?.attach(video);
+        }
+      };
+      const slot = (t) => (t.source === L.Track.Source.ScreenShare ? 'screen' : 'camera');
       lk.on(L.RoomEvent.TrackSubscribed, (track) => {
-        if (track.kind === 'video') track.attach(video);
+        if (track.kind === 'video') { tracks[slot(track)] = track; layout(); }
         if (track.kind === 'audio') { track.attach(video); view.querySelector('#unmute').hidden = false; }
+      });
+      lk.on(L.RoomEvent.TrackUnsubscribed, (track) => {
+        if (track.kind !== 'video') return;
+        if (tracks[slot(track)] === track) tracks[slot(track)] = null;
+        track.detach();
+        layout();
       });
       lk.on(L.RoomEvent.Disconnected, () => toast('The stream has ended', 'info'));
       await lk.connect(url, token);
 
       if (isHost) {
-        if (source === 'screen') await lk.localParticipant.setScreenShareEnabled(true, { audio: true });
-        else await lk.localParticipant.setCameraEnabled(true);
-        await lk.localParticipant.setMicrophoneEnabled(true);
-        const pub = [...lk.localParticipant.videoTrackPublications.values()][0];
-        pub?.track?.attach(video);
+        const lp = lk.localParticipant;
+        if (source !== 'camera') await lp.setScreenShareEnabled(true, { audio: true, resolution: { width: 1920, height: 1080, frameRate: 30 } },
+          { screenShareEncoding: { maxBitrate: 3_000_000, maxFramerate: 30 } });
+        if (source !== 'screen') await lp.setCameraEnabled(true, source === 'both' ? { resolution: { width: 640, height: 480, frameRate: 24 } } : undefined)
+          .catch((e) => { if (source === 'camera') throw e; toast("Couldn't use your camera. Streaming your screen only.", 'info'); });
+        await lp.setMicrophoneEnabled(true);
+        tracks.screen = lp.getTrackPublication(L.Track.Source.ScreenShare)?.track || null;
+        tracks.camera = lp.getTrackPublication(L.Track.Source.Camera)?.track || null;
+        layout();
         const end = view.querySelector('#end');
         end.hidden = false;
         end.onclick = async () => { await del('/streams/' + id).catch(() => {}); lk.disconnect(); navigate('/watch'); };
@@ -167,7 +202,7 @@ async function room(view, id) {
 // Host in the Android app with "Screen": the app streams the phone's screen
 // itself (it keeps going while you play); this page shows the status, the End
 // button and the chat. Returns a cleanup function.
-async function appHost(view, id, s) {
+async function appHost(view, id, s, camera) {
   const wrap = view.querySelector('.video-wrap');
   const end = view.querySelector('#end');
   const panel = (icon, title, text, retry) => {
@@ -182,8 +217,16 @@ async function appHost(view, id, s) {
     panel('monitor', 'Getting ready…', 'Allow the microphone, then tap Start now when Android asks to record your screen.');
     try {
       const { token, url, appKey } = await post(`/streams/${id}/token`, { device: 'app' });
-      await appStartScreenStream({ url, token, streamId: id, appKey, title: s?.title });
-      panel('radio', "You're live", 'Your screen is streaming. Open your game now. Viewers see everything on your screen, so close private chats first. Stop from here or from the notification.');
+      const r = await appStartScreenStream({ url, token, streamId: id, appKey, title: s?.title, camera });
+      const cam = camera && r?.camera;
+      panel('radio', "You're live", (cam ? 'Your screen and face are streaming.' : 'Your screen is streaming.') + ' Open your game now. Viewers see everything on your screen, so close private chats first. Stop from here or from the notification.');
+      if (camera && !cam) toast('Camera not allowed, so only your screen is streaming. You can allow it in app settings.', 'info');
+      if (cam) {
+        let on = true;
+        const b = Object.assign(document.createElement('button'), { className: 'btn secondary sm', textContent: 'Hide my face' });
+        b.onclick = () => { on = !on; appSetStreamCamera(on); b.textContent = on ? 'Hide my face' : 'Show my face'; };
+        wrap.querySelector('.app-live').append(b);
+      }
     } catch (e) {
       const cancelled = /cancel/i.test(e.message || '');
       panel('monitor', cancelled ? 'Not streaming yet' : "Couldn't start", cancelled ? 'Android needs your OK to record the screen. Tap Start streaming and choose Start now.' : e.message, true);
@@ -196,6 +239,17 @@ async function appHost(view, id, s) {
   window.addEventListener('crestnative:live_stopped', stopped);
   await start();
   return () => window.removeEventListener('crestnative:live_stopped', stopped);
+}
+
+// The player takes the shape of the stream (phone screens are wider than TV
+// shape), so there are no big black bars.
+function fitVideo(video) {
+  const wrap = video.closest('.video-wrap');
+  video.addEventListener('resize', () => {
+    if (!video.videoWidth || !video.videoHeight) return;
+    const r = Math.min(2.4, Math.max(0.56, video.videoWidth / video.videoHeight));
+    wrap.style.aspectRatio = String(r);
+  });
 }
 
 function loadScript(src) {

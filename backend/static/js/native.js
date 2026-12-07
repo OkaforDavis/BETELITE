@@ -68,7 +68,12 @@ export const appRequestBattery = () => N?.requestBattery();
 // Go live → Screen inside the app (app 1.2+): the app streams the phone's screen itself.
 export const appCanStreamScreen = () => !!N && !!nativeInfo().screenStream && typeof N.startScreenStream === 'function';
 export const appLiveStream = () => (N ? nativeInfo().live || '' : '');
-export const appStartScreenStream = ({ url, token, streamId, appKey, title }) => call('startScreenStream', url, token, streamId, appKey, title || '');
+export const appCanFaceCam = () => appCanStreamScreen() && !!nativeInfo().faceCam; // app 1.3+
+// Answers { camera: true/false } (app 1.3+) or true (app 1.2).
+export const appStartScreenStream = ({ url, token, streamId, appKey, title, camera }) => appCanFaceCam()
+  ? call('startScreenStream', url, token, streamId, appKey, title || '', !!camera)
+  : call('startScreenStream', url, token, streamId, appKey, title || '');
+export const appSetStreamCamera = (on) => { try { N?.setStreamCamera(!!on); } catch { /* app 1.2 */ } };
 export const appStopScreenStream = () => { try { N?.stopScreenStream(); } catch { /* old app */ } };
 export const appSetBadge = (n) => { try { N?.setBadge(n | 0); } catch { /* app 1.0 */ } };
 
