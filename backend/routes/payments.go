@@ -504,10 +504,12 @@ func flutterwaveWebhook(c *fiber.Ctx) error {
 	var ev struct {
 		Event string `json:"event"`
 		Data  struct {
-			TxRef           string `json:"tx_ref"`
-			Reference       string `json:"reference"`
-			Status          string `json:"status"`
-			CompleteMessage string `json:"complete_message"`
+			TxRef           string  `json:"tx_ref"`
+			Reference       string  `json:"reference"`
+			Status          string  `json:"status"`
+			CompleteMessage string  `json:"complete_message"`
+			Amount          float64 `json:"amount"`
+			Currency        string  `json:"currency"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(c.Body(), &ev); err != nil {
@@ -520,9 +522,18 @@ func flutterwaveWebhook(c *fiber.Ctx) error {
 	services.NoteWebhook(ctx, services.ProviderFlutterwave, ev.Event)
 	switch ev.Event {
 	case "charge.completed":
-		// Always re-check with Flutterwave; never trust the webhook body for money.
-		if _, err := services.CreditDeposit(ctx, ev.Data.TxRef); err != nil {
+		// Re-check with Flutterwave. If Flutterwave refuses or can't be reached,
+		// use this message: it is signed with our secret hash.
+		_, err := services.CreditDeposit(ctx, ev.Data.TxRef)
+		if services.FlutterwaveBlocked(err) {
+			_, err = services.CreditDepositFromWebhook(ctx, ev.Data.TxRef, ev.Data.Status, ev.Data.Amount, ev.Data.Currency)
+		}
+		if err != nil {
 			log.Printf("[PAYMENTS] flutterwave webhook credit %s: %v", ev.Data.TxRef, err)
+			var ue *services.UserError
+			if errors.As(err, &ue) && ue.Status == 404 {
+				break // not one of our checkouts
+			}
 			return c.SendStatus(500)
 		}
 	case "transfer.completed":

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"betelite-go/config"
@@ -21,6 +22,47 @@ import (
 // in major units (₦12.50 = 12.5); everything else in the app uses minor units.
 
 var flutterwaveHTTP = &http.Client{Timeout: 25 * time.Second}
+
+// Render sends from many changing addresses, so Flutterwave's IP whitelist
+// can't keep up. With FLUTTERWAVE_PROXY_URL set, every Flutterwave call goes
+// through one small relay server with a fixed address (see ops/flutterwave-relay).
+var flutterwaveOnce sync.Once
+
+func fwHTTP() *http.Client {
+	flutterwaveOnce.Do(func() {
+		if c := proxyClient(25 * time.Second); c != nil {
+			flutterwaveHTTP = c
+		}
+	})
+	return flutterwaveHTTP
+}
+
+// FlutterwaveRelay reports whether Flutterwave calls go through the fixed-address relay.
+func FlutterwaveRelay() bool { return config.Cfg.FlutterwaveProxyURL != "" }
+
+// proxyClient is an HTTP client that goes through the relay (nil if none is set).
+func proxyClient(timeout time.Duration) *http.Client {
+	p := strings.TrimSpace(config.Cfg.FlutterwaveProxyURL)
+	if p == "" {
+		return nil
+	}
+	u, err := url.Parse(p)
+	if err != nil || u.Host == "" {
+		log.Printf("[FLUTTERWAVE] FLUTTERWAVE_PROXY_URL is not a valid address; calling Flutterwave directly")
+		return nil
+	}
+	return &http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: http.ProxyURL(u), IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: 4}}
+}
+
+// FlutterwaveBlocked reports whether err means Flutterwave refused this server
+// (IP whitelist) or couldn't be reached, as opposed to a real answer.
+func FlutterwaveBlocked(err error) bool {
+	if err == nil {
+		return false
+	}
+	var ue *UserError
+	return errors.Is(err, errFlutterwaveForbidden) || !errors.As(err, &ue)
+}
 
 // flutterwaveBaseURL is a variable so tests can point it at a fake server.
 var flutterwaveBaseURL = "https://api.flutterwave.com/v3"
@@ -59,7 +101,7 @@ func flutterwave(ctx context.Context, method, path string, body any, out any) er
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "CrestArena/1.0 (+https://crestarena.com)")
-	resp, err := flutterwaveHTTP.Do(req)
+	resp, err := fwHTTP().Do(req)
 	if err != nil {
 		return err
 	}
@@ -202,7 +244,7 @@ var errFlutterwaveForbidden = errors.New("flutterwave refused this server (403)"
 func FlutterwavePayout(ctx context.Context, currency, name, accountNumber, bankCode string, amount int64, reference, narration string) (string, error) {
 	id, err := flutterwavePayoutOnce(ctx, currency, name, accountNumber, bankCode, amount, reference, narration)
 	if errors.Is(err, errFlutterwaveForbidden) {
-		flutterwaveHTTP.CloseIdleConnections()
+		fwHTTP().CloseIdleConnections()
 		time.Sleep(2 * time.Second)
 		id, err = flutterwavePayoutOnce(ctx, currency, name, accountNumber, bankCode, amount, reference, narration)
 	}
