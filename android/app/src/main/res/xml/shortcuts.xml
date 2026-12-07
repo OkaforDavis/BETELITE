@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the CrestArena icon -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="match" android:enabled="true" android:icon="@drawable/sc_match"
+        android:shortcutShortLabel="@string/sc_match">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.crestarena.app"
+            android:targetClass="com.crestarena.app.MainActivity" android:data="https://crestarena.com/?open=current" />
+    </shortcut>
+    <shortcut android:shortcutId="messages" android:enabled="true" android:icon="@drawable/sc_chat"
+        android:shortcutShortLabel="@string/sc_messages">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.crestarena.app"
+            android:targetClass="com.crestarena.app.MainActivity" android:data="https://crestarena.com/messages" />
+    </shortcut>
+    <shortcut android:shortcutId="cups" android:enabled="true" android:icon="@drawable/sc_cup"
+        android:shortcutShortLabel="@string/sc_cups">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.crestarena.app"
+            android:targetClass="com.crestarena.app.MainActivity" android:data="https://crestarena.com/tournaments" />
+    </shortcut>
+    <shortcut android:shortcutId="play" android:enabled="true" android:icon="@drawable/sc_play"
+        android:shortcutShortLabel="@string/sc_play">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.crestarena.app"
+            android:targetClass="com.crestarena.app.MainActivity" android:data="https://crestarena.com/play" />
+    </shortcut>
+</shortcuts>

@@ -21,6 +21,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ImageView
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -33,6 +34,7 @@ class MainActivity : Activity() {
     private var permCallback: ((Boolean) -> Unit)? = null
     private var fullView: View? = null
     private var fullCallback: WebChromeClient.CustomViewCallback? = null
+    private var splash: View? = null
 
     companion object {
         /** Path of the page on screen (null when the app isn't visible): chats on screen don't ring. */
@@ -48,6 +50,14 @@ class MainActivity : Activity() {
         root = FrameLayout(this)
         web = WebView(this)
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // Logo on the dark background until the first page has drawn: no blank or white flash.
+        splash = FrameLayout(this).apply {
+            setBackgroundColor(0xFF0B111C.toInt())
+            val px = (96 * resources.displayMetrics.density).toInt()
+            addView(ImageView(context).apply { setImageResource(R.mipmap.ic_launcher) }, FrameLayout.LayoutParams(px, px, android.view.Gravity.CENTER))
+        }
+        root.addView(splash, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.postDelayed({ hideSplash() }, 6000) // never keep it longer than this
         setContentView(root)
 
         web.setBackgroundColor(0xFF0B111C.toInt())
@@ -58,6 +68,9 @@ class MainActivity : Activity() {
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             userAgentString = "$userAgentString CrestArenaApp/${BuildConfig.VERSION_NAME}"
+            // Follow the phone's font size, but cap it so layouts don't break.
+            textZoom = (resources.configuration.fontScale * 100).toInt().coerceIn(100, 115)
+            cacheMode = WebSettings.LOAD_DEFAULT
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.addJavascriptInterface(NativeBridge(this), "CrestNative")
@@ -72,8 +85,11 @@ class MainActivity : Activity() {
             }
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                 visiblePath = Uri.parse(url).path
+                if (url.startsWith(BuildConfig.SITE)) Prefs.setLastUrl(this@MainActivity, url)
             }
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {}
+            override fun onPageCommitVisible(view: WebView, url: String) { hideSplash() }
+            override fun onPageFinished(view: WebView, url: String) { hideSplash() }
             override fun onReceivedError(view: WebView, req: WebResourceRequest, err: WebResourceError) {
                 if (req.isForMainFrame) showOffline()
             }
@@ -102,7 +118,7 @@ class MainActivity : Activity() {
         }
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
-        else web.loadUrl(urlFor(intent) ?: BuildConfig.SITE)
+        else web.loadUrl(urlFor(intent) ?: Prefs.lastUrl(this) ?: BuildConfig.SITE) // reopen where you were
         checkForUpdate()
     }
 
@@ -171,6 +187,12 @@ class MainActivity : Activity() {
             permCallback?.invoke(granted)
             permCallback = null
         }
+    }
+
+    private fun hideSplash() {
+        val s = splash ?: return
+        splash = null
+        s.animate().alpha(0f).setDuration(220).withEndAction { root.removeView(s) }.start()
     }
 
     fun startSafely(i: Intent): Boolean = try {

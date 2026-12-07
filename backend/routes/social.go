@@ -42,6 +42,23 @@ func SetupSocialRoutes(api fiber.Router) {
 		}
 		return utils.SendSuccess(c, fiber.Map{"key": key})
 	})...)
+	// Buttons on Android app notifications (reply, "I'm ready"). Signed by the
+	// install's private key, so they work with the website closed.
+	api.Post("/device/act", func(c *fiber.Ctx) error {
+		var req struct {
+			Key    string `json:"key"`
+			Action string `json:"action"`
+			URL    string `json:"url"`
+			Text   string `json:"text"`
+		}
+		if err := c.BodyParser(&req); err != nil {
+			return utils.SendError(c, 400, "Invalid request")
+		}
+		if err := services.DeviceAct(c.Context(), req.Key, req.Action, req.URL, req.Text); err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{})
+	})
 	api.Post("/notifications/device/remove", append(auth, func(c *fiber.Ctx) error {
 		var req struct {
 			Token string `json:"token"`

@@ -25,6 +25,7 @@ object Notifier {
     const val CH_CHAT = "chat_v1"
     const val CH_ADMIN = "admin_v1"
     const val CH_CONN = "conn_v1"
+    const val REPLY_KEY = "reply_text"
 
     private val BUZZ_ALERT = longArrayOf(0, 500, 150, 500, 150, 800)
     private val BUZZ_CHAT = longArrayOf(0, 250, 120, 250)
@@ -125,6 +126,7 @@ object Notifier {
             b.setStyle(NotificationCompat.BigTextStyle().bigText(body))
         }
 
+        addActions(c, b, data, url, tag, title, kind)
         val n = b.build()
         if (admin) n.flags = n.flags or Notification.FLAG_INSISTENT // repeat the alarm until opened
         try {
@@ -132,6 +134,49 @@ object Notifier {
         } catch (e: SecurityException) {
             // Notifications not allowed yet.
         }
+    }
+
+    /** Reply on chats, "I'm ready" on match alerts (sent without opening the app). */
+    private fun addActions(c: Context, b: NotificationCompat.Builder, data: Map<String, String>, url: String, tag: String, title: String, kind: String) {
+        if (Prefs.deviceKey(c) == null) return
+        fun pi(action: String, mutable: Boolean): PendingIntent {
+            val i = Intent(c, ActionReceiver::class.java).putExtra("action", action).putExtra("url", url).putExtra("tag", tag).putExtra("title", title)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (mutable && Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else if (mutable) 0 else PendingIntent.FLAG_IMMUTABLE)
+            return PendingIntent.getBroadcast(c, (tag + action).hashCode(), i, flags)
+        }
+        val path = Uri.parse(url).path ?: ""
+        val chatLink = path.startsWith("/messages/") || path.startsWith("/tournaments/") || path.startsWith("/match/")
+        if (kind == "chat" && chatLink) {
+            val input = androidx.core.app.RemoteInput.Builder(REPLY_KEY).setLabel("Reply…").build()
+            b.addAction(NotificationCompat.Action.Builder(R.drawable.ic_stat, "Reply", pi("reply", true))
+                .addRemoteInput(input).setAllowGeneratedReplies(true)
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).build())
+        } else if (path.startsWith("/match/") && data["level"] != "admin") {
+            b.addAction(NotificationCompat.Action.Builder(R.drawable.ic_stat, "I'm ready", pi("ready", false)).build())
+        }
+    }
+
+    /** Updates a notification after a button was used: quietly adds "You: …", or shows what went wrong. */
+    fun showSent(c: Context, tag: String, title: String, url: String, line: String, error: String?) {
+        val open = Intent(c, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW; putExtra("url", url); putExtra("tag", tag)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(c, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = NotificationCompat.Builder(c, CH_CHAT)
+            .setSmallIcon(R.drawable.ic_stat).setColor(0xFF19E68C.toInt())
+            .setContentTitle(title).setContentIntent(pi).setAutoCancel(true)
+            .setOnlyAlertOnce(true).setSilent(true)
+        if (error != null) {
+            b.setContentText(error).setStyle(NotificationCompat.BigTextStyle().bigText(error))
+        } else {
+            val lines = (Prefs.lines(c, tag) + line).takeLast(7)
+            Prefs.setLines(c, tag, lines)
+            val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
+            lines.forEach { style.addLine(it) }
+            b.setContentText(line).setStyle(style).setTimeoutAfter(if (line.startsWith("You told")) 6000 else 0)
+        }
+        try { NotificationManagerCompat.from(c).notify(tag, 1, b.build()) } catch (_: SecurityException) {}
     }
 
     fun clear(c: Context, tag: String) {

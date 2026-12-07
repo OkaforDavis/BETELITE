@@ -21,6 +21,10 @@ object Prefs {
     private fun sp(c: Context) = c.getSharedPreferences("crest", Context.MODE_PRIVATE)
     fun socketKey(c: Context): String? = sp(c).getString("socketKey", null)
     fun setSocketKey(c: Context, k: String?) = sp(c).edit().putString("socketKey", k).apply()
+    fun deviceKey(c: Context): String? = sp(c).getString("deviceKey", null)
+    fun setDeviceKey(c: Context, k: String?) = sp(c).edit().putString("deviceKey", k).apply()
+    fun lastUrl(c: Context): String? = sp(c).getString("lastUrl", null)?.takeIf { System.currentTimeMillis() - sp(c).getLong("lastAt", 0) < 6 * 3600_000L }
+    fun setLastUrl(c: Context, u: String) = sp(c).edit().putString("lastUrl", u).putLong("lastAt", System.currentTimeMillis()).apply()
     fun fcmToken(c: Context): String? = sp(c).getString("fcmToken", null)
     fun setFcmToken(c: Context, t: String?) = sp(c).edit().putString("fcmToken", t).apply()
     fun lines(c: Context, tag: String): List<String> =
