@@ -107,4 +107,24 @@ func TestAdminWatchList(t *testing.T) {
 	if n := services.PushDevices(ctx, uid("player")); n != 1 {
 		t.Fatalf("PushDevices = %d", n)
 	}
+
+	// Admin player search: by letters anywhere in the name, "starts with" first, paging and total.
+	db.Pool.Exec(ctx, "UPDATE users SET username = 'Zplayer'||$2, balance = 900 WHERE id = $1", uid("player"), p)
+	db.Pool.Exec(ctx, "UPDATE users SET username = 'Azplayer'||$2, balance = 100 WHERE id = $1", uid("nobody"), p)
+	_, out = call("owner", "GET", "/api/admin/users?q=zplayer"+p, nil)
+	list, _ := out["users"].([]any)
+	if len(list) != 2 || out["total"] != float64(2) || list[0].(map[string]any)["id"] != uid("player") {
+		t.Fatalf("search zplayer: %v", out)
+	}
+	_, out = call("owner", "GET", "/api/admin/users?q=zplayer"+p+"&sort=balance", nil)
+	if l, _ := out["users"].([]any); len(l) != 2 || l[0].(map[string]any)["id"] != uid("player") {
+		t.Fatalf("sort by balance: %v", out)
+	}
+	_, out = call("owner", "GET", "/api/admin/users?q=%25", nil) // a literal % matches nobody
+	if out["total"] != float64(0) {
+		t.Fatalf("%% search: %v", out["total"])
+	}
+	if _, out = call("owner", "GET", "/api/admin/users", nil); out["total"].(float64) < 3 {
+		t.Fatalf("empty search should list everyone: %v", out["total"])
+	}
 }
