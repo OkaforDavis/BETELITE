@@ -21,7 +21,7 @@ func providerSupports(provider, currency string) bool {
 		}
 		return currency == "NGN" || (currency == "GHS" && config.Cfg.FlutterwaveGHS)
 	case ProviderPaystack:
-		return PaystackSecret(currency) != "" && (currency == "NGN" || (currency == "GHS" && config.Cfg.PaystackSecretKeyGH != ""))
+		return PaystackSecret(currency) != "" && !refuseTestKey(PaystackSecret(currency)) && (currency == "NGN" || (currency == "GHS" && config.Cfg.PaystackSecretKeyGH != ""))
 	}
 	return false
 }

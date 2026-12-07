@@ -21,6 +21,7 @@ type Config struct {
 	PaystackPublicKeyGH        string
 	PaystackSecretKey          string
 	PaystackSecretKeyGH        string
+	AllowTestPayments          bool
 	AdminEmail                 string
 	AllowedOrigins             []string
 	APIFootballKey             string
@@ -76,6 +77,7 @@ func Load() {
 		PaystackPublicKeyGH:        getEnv("PAYSTACK_PUBLIC_KEY_GH", ""),
 		PaystackSecretKey:          getEnv("PAYSTACK_SECRET_KEY", ""),
 		PaystackSecretKeyGH:        getEnv("PAYSTACK_SECRET_KEY_GH", ""),
+		AllowTestPayments:          getEnv("PAYMENTS_TEST_MODE", "") == "1",
 		AdminEmail:                 strings.TrimSpace(getEnv("ADMIN_EMAIL", "okafordavis8@gmail.com")),
 		AllowedOrigins:             origins,
 		APIFootballKey:             getEnv("API_FOOTBALL_KEY", ""),

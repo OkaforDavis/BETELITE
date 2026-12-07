@@ -35,6 +35,7 @@ const TX = {
   tip_received: ['Tip received', 'coins', 'brand'],
   host_commission: ['Host commission', 'coins', 'brand'],
   admin_adjustment: ['Balance adjustment', 'settings', ''],
+  test_payment_removed: ['Test payment removed', 'alert', 'danger'],
 };
 const WD_STATUS = { pending: ['Awaiting approval', 'warn'], processing: ['Sending', 'info'], paid: ['Paid', 'brand'], rejected: ['Rejected', 'danger'], failed: ['Failed, refunded', 'danger'], reversed: ['Bank returned it, refunded', 'danger'] };
 const QUICK = { NGN: [1000, 2000, 5000, 10000], GHS: [20, 50, 100, 200] };

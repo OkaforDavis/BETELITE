@@ -91,6 +91,7 @@ type PaystackTxn struct {
 	Reference string `json:"reference"`
 	Amount    int64  `json:"amount"`
 	Currency  string `json:"currency"`
+	Domain    string `json:"domain"` // "live" or "test"
 }
 
 // PaystackVerify fetches the authoritative state of a transaction.

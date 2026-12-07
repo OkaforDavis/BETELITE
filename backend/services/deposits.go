@@ -71,6 +71,13 @@ func creditDeposit(ctx context.Context, reference string, known *PaystackTxn) (s
 	if err != nil {
 		return "", err
 	}
+	if provider == ProviderPaystack && txn.Domain == "test" && liveSite() {
+		// Paid with a test key: no real money moved. Never credit it.
+		db.Pool.Exec(ctx, "UPDATE deposits SET status = 'failed', gateway_status = 'test_mode' WHERE reference = $1 AND status = 'pending'", reference)
+		log.Printf("[PAYMENTS] deposit %s refused: Paystack test payment", reference)
+		NotifyAdmins(ctx, PermMoney, "Test payment refused", "Deposit "+reference+" was paid in Paystack TEST mode, so it was not credited. Put the LIVE Paystack key in Render.")
+		return "", &UserError{Status: 402, Msg: "This payment was made in test mode, so no real money was paid. Please try again."}
+	}
 	switch txn.Status {
 	case "success":
 	case "failed", "reversed":
