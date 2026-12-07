@@ -41,7 +41,7 @@ export default async function adminUser(view, { id }) {
           <div class="stat"><div class="v num ${p.stats.disputes > 2 ? 'danger-text' : ''}">${p.stats.disputes}</div><div class="k">Disputes</div></div>
         </div>
         ${p.balance != null ? html`<div class="row between" style="margin-top:12px"><span class="muted small">Wallet</span><b class="num">${money(p.balance, p.currency)}</b></div>` : ''}
-        <div class="small faint" style="margin-top:8px">Joined ${when(p.createdAt)} · ${p.referralCount} referrals · ${p.tickets} complaints · <span class="num">${p.id}</span></div>
+        <div class="small faint" style="margin-top:8px">Joined ${when(p.createdAt)} · ${p.referralCount} referrals · ${p.tickets} complaints · <span class="num break-all">${p.id}</span></div>
       </div>
 
       <section class="section"><div class="section-head"><h2 class="h2">Actions</h2></div>
