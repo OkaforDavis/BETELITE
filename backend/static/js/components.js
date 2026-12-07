@@ -96,7 +96,7 @@ export function tournamentCard(t) {
   const early = t.status === 'open' && t.membersOnlyUntil && new Date(t.membersOnlyUntil) > new Date();
   const status = { open: ['Registering', 'brand'], active: ['In progress', 'live info'], finished: ['Finished', ''], cancelled: ['Cancelled', 'danger'] }[t.status] || [t.status, ''];
   return html`
-  <a class="card tap" href="/tournaments/${t.id}" style="display:block;color:inherit">
+  <a class="card tap tcard" href="/tournaments/${t.id}" style="display:block;color:inherit">
     ${t.coverUrl ? html`<div class="cup-cover"><img src="${t.coverUrl}" alt="" loading="lazy" decoding="async"></div>`
       : gameArt(t.game) ? html`<div class="cup-cover game-cover"><img src="${gameArt(t.game)}" alt="" loading="lazy" decoding="async"><img class="game-cover-ico" src="${gameIcon(t.game)}" alt=""></div>` : ''}
     <div class="row between">

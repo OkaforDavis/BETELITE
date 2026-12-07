@@ -75,7 +75,7 @@ export function phoneGuide() {
         <div class="h3 row" style="gap:8px">${ic('phone')} CrestArena app</div>
         <div class="grid-2" style="margin-top:10px">
           <button class="btn ${info.battery ? 'secondary' : 'primary'} sm" type="button" id="pg-batt">${info.battery ? ic('check') : ''} ${info.battery ? 'Runs in background' : 'Allow background'}</button>
-          <button class="btn secondary sm" type="button" id="pg-notif">Notification settings</button></div>
+          <button class="btn secondary sm" type="button" id="pg-notif">Notifications</button></div>
         <p class="tiny faint" style="margin-top:8px">${info.push === 'fcm' ? 'Alerts come through Google’s delivery service, even when the app is closed.' : 'This phone has no Google services, so CrestArena keeps its own connection open (you’ll see a small "alerts are on" notice).'}</p></div>`
       : html`<div id="pg-app"></div>`}
     <div class="chips" id="pg-brands">${BRANDS.map(([id, name]) => html`<button class="chip ${id === brand ? 'active' : ''}" type="button" data-brand="${id}">${name}</button>`)}</div>

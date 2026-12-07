@@ -861,3 +861,29 @@ html { overflow-x: hidden; }
 .online-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--r-pill); background: var(--brand-soft, rgba(0,230,118,.12)); color: var(--brand); font-size: 13px; font-weight: 600; flex: none; }
 .online-pill[hidden] { display: none; }
 #on-watch .small svg, #on-list + .tiny svg { display: inline; width: 14px; height: 14px; vertical-align: -2px; }
+
+/* ── Small phones and big system fonts (Android app follows the phone's font size) ── */
+/* Grid cells may shrink; buttons inside grids wrap instead of spilling out. */
+.grid-2 > *, .grid-3 > * { min-width: 0; }
+.grid-2 > .btn, .grid-3 > .btn { white-space: normal; line-height: 1.15; text-align: center; padding-left: 10px; padding-right: 10px; }
+/* Stat numbers shrink on narrow screens (e.g. "51/64"). */
+.stat { min-width: 0; padding: 12px; }
+.stat .v { font-size: clamp(17px, 5.6vw, 24px); overflow-wrap: anywhere; }
+.stat .k { overflow-wrap: anywhere; }
+/* Badge rows wrap to a second line instead of pushing the status badge out. */
+.tcard .row.between { flex-wrap: wrap; row-gap: 6px; }
+.tcard .row.between > .row { flex-wrap: wrap; row-gap: 6px; min-width: 0; }
+.badge { max-width: 100%; white-space: nowrap; }
+/* Feels like an app: no grey tap flash, no accidental text selection on controls. */
+html { -webkit-tap-highlight-color: transparent; }
+button, .btn, .chip, .tab, .list-row, .icon-btn, nav a { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+img { -webkit-user-drag: none; }
+/* Very small phones (≈320px) or big system fonts: keep the balance on screen. */
+.wallet-card .actions > .btn { min-width: 0; white-space: normal; padding-left: 10px; padding-right: 10px; }
+@media (max-width: 350px) {
+  .appbar { gap: 4px; padding-left: 10px; padding-right: 10px; }
+  .appbar .icon-btn { width: 32px; }
+  .appbar .brand, .appbar .ch-doodled > img { height: 18px !important; }
+  .appbar .ch-chip { display: none; }
+  .appbar .balance-pill { padding-left: 10px; padding-right: 10px; font-size: 14px; }
+}
