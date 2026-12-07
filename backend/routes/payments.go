@@ -369,6 +369,7 @@ func paystackWebhook(c *fiber.Ctx) error {
 		return c.SendStatus(503)
 	}
 	ctx := context.Background()
+	services.NoteWebhook(ctx, services.ProviderPaystack, ev.Event)
 
 	switch ev.Event {
 	case "charge.success":
@@ -376,37 +377,18 @@ func paystackWebhook(c *fiber.Ctx) error {
 			log.Printf("[PAYMENTS] webhook credit %s: %v", ev.Data.Reference, err)
 			return c.SendStatus(500) // Paystack retries
 		}
-	case "transfer.success":
-		var uid, cur string
-		var amount int64
-		err := db.Pool.QueryRow(ctx, "UPDATE withdrawals SET status = 'paid', updated_at = NOW() WHERE id = $1 AND status = 'processing' RETURNING user_id, amount - fee, currency",
-			ev.Data.Reference).Scan(&uid, &amount, &cur)
-		if err == nil {
-			services.Notify(uid, "withdrawal", "Withdrawal sent", services.FormatMoney(amount, cur)+" has been sent to your bank account.", "/wallet", nil)
-		}
-	case "transfer.failed":
-		if err := services.RefundWithdrawal(ctx, ev.Data.Reference, "Bank transfer failed: "+ev.Data.Reason, "processing"); err != nil {
-			log.Printf("[PAYMENTS] refund withdrawal %s: %v", ev.Data.Reference, err)
-			return c.SendStatus(500)
-		}
-	case "transfer.reversed":
-		if err := services.RefundReversedWithdrawal(ctx, ev.Data.Reference, reversalReason(ev.Data.Reason)); err != nil {
-			log.Printf("[PAYMENTS] refund withdrawal %s: %v", ev.Data.Reference, err)
-			return c.SendStatus(500)
+	case "transfer.success", "transfer.failed", "transfer.reversed":
+		outcome := map[string]string{"transfer.success": "paid", "transfer.failed": "failed", "transfer.reversed": "reversed"}[ev.Event]
+		status := strings.ToUpper(strings.TrimPrefix(ev.Event, "transfer."))
+		if err := services.SettleWithdrawal(ctx, ev.Data.Reference, outcome, status, ev.Data.Reason, "webhook"); err != nil {
+			log.Printf("[PAYMENTS] settle withdrawal %s: %v", ev.Data.Reference, err)
+			return c.SendStatus(500) // Paystack retries
 		}
 	}
 	return c.SendStatus(200)
 }
 
 // reversalReason is what the player reads when their bank sent a payout back.
-func reversalReason(provider string) string {
-	msg := "Your bank sent the transfer back. Check the account number and name, or try another bank."
-	if strings.TrimSpace(provider) != "" {
-		msg += " (" + strings.TrimSpace(provider) + ")"
-	}
-	return msg
-}
-
 // appURL is the public base URL used for Paystack redirects.
 func appURL(c *fiber.Ctx) string {
 	if config.Cfg.AppURL != "" {
@@ -535,6 +517,7 @@ func flutterwaveWebhook(c *fiber.Ctx) error {
 		return c.SendStatus(503)
 	}
 	ctx := context.Background()
+	services.NoteWebhook(ctx, services.ProviderFlutterwave, ev.Event)
 	switch ev.Event {
 	case "charge.completed":
 		// Always re-check with Flutterwave; never trust the webhook body for money.
@@ -543,19 +526,21 @@ func flutterwaveWebhook(c *fiber.Ctx) error {
 			return c.SendStatus(500)
 		}
 	case "transfer.completed":
-		switch strings.ToUpper(ev.Data.Status) {
-		case "SUCCESSFUL":
-			var uid, cur string
-			var amount int64
-			err := db.Pool.QueryRow(ctx, "UPDATE withdrawals SET status = 'paid', updated_at = NOW() WHERE id = $1 AND status = 'processing' RETURNING user_id, amount - fee, currency",
-				ev.Data.Reference).Scan(&uid, &amount, &cur)
-			if err == nil {
-				services.Notify(uid, "withdrawal", "Withdrawal sent", services.FormatMoney(amount, cur)+" has been sent to your account.", "/wallet", nil)
+		// Re-check with Flutterwave rather than trusting the body alone.
+		if _, err := services.CheckWithdrawalFromWebhook(ctx, ev.Data.Reference); err != nil {
+			var ue *services.UserError
+			if errors.As(err, &ue) && ue.Status == 404 {
+				break // not one of our withdrawals
 			}
-		case "FAILED":
-			if err := services.RefundWithdrawal(ctx, ev.Data.Reference, "Transfer failed: "+ev.Data.CompleteMessage, "processing"); err != nil {
-				log.Printf("[PAYMENTS] refund withdrawal %s: %v", ev.Data.Reference, err)
-				return c.SendStatus(500)
+			// Flutterwave can't be reached from here: the webhook is signed
+			// with our secret hash, so use its answer.
+			log.Printf("[PAYMENTS] flutterwave transfer %s re-check: %v (using webhook)", ev.Data.Reference, err)
+			outcome := map[string]string{"SUCCESSFUL": "paid", "FAILED": "failed"}[strings.ToUpper(ev.Data.Status)]
+			if outcome != "" {
+				if err := services.SettleWithdrawal(ctx, ev.Data.Reference, outcome, strings.ToUpper(ev.Data.Status), ev.Data.CompleteMessage, "webhook"); err != nil {
+					log.Printf("[PAYMENTS] settle withdrawal %s: %v", ev.Data.Reference, err)
+					return c.SendStatus(500)
+				}
 			}
 		}
 	}

@@ -613,6 +613,21 @@ var migrations = []string{
 		event TEXT NOT NULL,
 		at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 	);`,
+
+	// 31: what the payment provider says about each payout (checked by the
+	// server, not only by webhook), and when each provider's webhook last arrived.
+	`ALTER TABLE withdrawals
+		ADD COLUMN IF NOT EXISTS provider_status TEXT NOT NULL DEFAULT '',
+		ADD COLUMN IF NOT EXISTS provider_message TEXT NOT NULL DEFAULT '',
+		ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ,
+		ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ,
+		ADD COLUMN IF NOT EXISTS confirmed_via TEXT NOT NULL DEFAULT '';
+	CREATE TABLE IF NOT EXISTS webhook_seen (
+		provider TEXT PRIMARY KEY,
+		last_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		last_event TEXT NOT NULL DEFAULT '',
+		count BIGINT NOT NULL DEFAULT 0
+	);`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.

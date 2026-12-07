@@ -160,7 +160,7 @@ func ApproveTransferRequest(ctx context.Context, reference string, amount int64,
 func MarkWithdrawalPaid(ctx context.Context, id, adminID, note string) error {
 	var uid, currency string
 	var amount int64
-	err := db.Pool.QueryRow(ctx, `UPDATE withdrawals SET status = 'paid', reviewed_by = $2, note = $3, updated_at = NOW()
+	err := db.Pool.QueryRow(ctx, `UPDATE withdrawals SET status = 'paid', reviewed_by = $2, note = $3, updated_at = NOW(), confirmed_at = NOW(), confirmed_via = 'admin'
 		WHERE id = $1 AND status IN ('pending','processing') RETURNING user_id, amount - fee, currency`, id, adminID, "Paid manually: "+note).
 		Scan(&uid, &amount, &currency)
 	if errors.Is(err, pgx.ErrNoRows) {
