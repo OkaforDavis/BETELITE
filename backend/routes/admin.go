@@ -261,7 +261,7 @@ func SetupAdminRoutes(api fiber.Router) {
 		if list == nil {
 			list = []services.ServerIP{}
 		}
-		return utils.SendSuccess(c, fiber.Map{"current": current, "ips": list})
+		return utils.SendSuccess(c, fiber.Map{"current": current, "ips": list, "relay": services.FlutterwaveRelay()})
 	})
 	admin.Post("/server-ips/:ip/added", middleware.RequirePerm(services.PermWithdrawals), func(c *fiber.Ctx) error {
 		var in struct {

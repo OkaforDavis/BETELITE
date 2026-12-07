@@ -121,6 +121,7 @@ function serverIPCard(d) {
     ${d.current ? html`<div class="row" style="gap:10px;margin-top:10px">
         <code class="h2 num grow" style="font-size:20px">${d.current}</code>
         <button class="btn secondary sm" data-copy-ip="${d.current}">${ic('copy')} Copy</button></div>
+      ${d.relay ? html`<p class="small" style="margin-top:6px">${ic('shield')} <b>Fixed address.</b> Every Flutterwave call goes through your relay server, so this address never changes. Add it once in Flutterwave → Settings → IP Whitelisting.</p>` : ''}
       <p class="small muted" style="margin-top:6px">${known ? 'Transfers from this address are allowed.' : html`<b>Add this address</b> in Flutterwave → Settings → IP Whitelisting, otherwise transfers fail with 403.`}</p>
       ${!cur.added ? html`<button class="btn ${known ? 'ghost' : 'primary'} sm" style="margin-top:8px" data-added-ip="${d.current}">${ic('check')} I've added it</button>` : ''}`
       : html`<p class="small muted" style="margin-top:6px">Couldn't look up the address right now. Try again in a minute.</p>`}
@@ -129,7 +130,7 @@ function serverIPCard(d) {
         <div class="grow" style="min-width:0"><div class="small"><b class="num">${x.ip}</b>${x.current ? ' · now' : ''}</div>
           <div class="tiny faint">Last used ${timeAgo(x.lastSeen)} · ${x.versions.length} update${x.versions.length === 1 ? '' : 's'} · ${x.ok} sent · ${x.refused} refused</div></div>
         ${state(x)}<button class="btn ghost sm" data-copy-ip="${x.ip}" aria-label="Copy ${x.ip}">${ic('copy')}</button></div>`)}</div>
-      <p class="tiny faint" style="margin-top:8px">Render sends from a shared pool of 512 addresses and usually picks a new one when the app updates. Add each new one when it appears.</p></details>` : ''}
+      <p class="tiny faint" style="margin-top:8px">${d.relay ? 'Older addresses are from before the relay server; you can remove them from Flutterwave.' : 'Render sends from a shared pool of 512 changing addresses, so Flutterwave can keep refusing it. The fix is a relay server with one fixed address (FLUTTERWAVE_PROXY_URL).'}</p></details>` : ''}
   </div>`;
 }
 

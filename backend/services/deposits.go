@@ -20,6 +20,26 @@ import (
 // then a later success is still credited (customers can retry a declined card
 // on the same checkout).
 func CreditDeposit(ctx context.Context, reference string) (string, error) {
+	return creditDeposit(ctx, reference, nil)
+}
+
+// CreditDepositFromWebhook credits a Flutterwave deposit from its signed
+// "charge.completed" message when the server can't reach Flutterwave to
+// double-check (e.g. the IP whitelist refuses it). The message is signed with
+// our secret hash; the amount and currency must still match the checkout.
+func CreditDepositFromWebhook(ctx context.Context, reference, status string, amount float64, currency string) (string, error) {
+	st := "abandoned"
+	switch strings.ToLower(status) {
+	case "successful":
+		st = "success"
+	case "failed", "cancelled":
+		st = "failed"
+	}
+	log.Printf("[PAYMENTS] deposit %s: using Flutterwave's signed webhook (%s %.2f %s)", reference, status, amount, currency)
+	return creditDeposit(ctx, reference, &PaystackTxn{Status: st, Reference: reference, Amount: toMinor(amount), Currency: strings.ToUpper(currency)})
+}
+
+func creditDeposit(ctx context.Context, reference string, known *PaystackTxn) (string, error) {
 	var uid, currency, status, purpose, provider, payCurrency string
 	var amount, charged int64
 	err := db.Pool.QueryRow(ctx, `SELECT user_id, currency, amount, status, COALESCE(purpose,''), COALESCE(charged, amount),
@@ -37,8 +57,12 @@ func CreditDeposit(ctx context.Context, reference string) (string, error) {
 
 	// "charged" is in the currency the player paid in (it may differ from the
 	// wallet currency for cross-currency top-ups); "amount" is what the wallet gets.
-	var txn *PaystackTxn
-	if provider == ProviderFlutterwave {
+	txn := known
+	if known != nil {
+		if provider != ProviderFlutterwave {
+			return "", &UserError{Status: 400, Msg: "Not a Flutterwave deposit"}
+		}
+	} else if provider == ProviderFlutterwave {
 		txn, err = FlutterwaveVerify(ctx, reference)
 	} else {
 		txn, err = PaystackVerify(ctx, payCurrency, reference)

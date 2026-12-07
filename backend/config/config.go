@@ -43,6 +43,7 @@ type Config struct {
 	FlutterwavePublicKey       string
 	FlutterwaveWebhookHash     string   // "secret hash" set in the Flutterwave dashboard
 	FlutterwaveGHS             bool     // Flutterwave may collect and pay out GHS (once Flutterwave enables it)
+	FlutterwaveProxyURL        string   // http://user:pass@ip:port of the fixed-address relay (Flutterwave IP whitelist)
 	PaymentProviders           []string // tried in order, e.g. flutterwave,paystack
 	FXMarginPct                float64  // margin on cross-currency payments and home-country switches
 	FXNGNPerGHS                float64  // optional fixed rate; 0 = fetch the market rate
@@ -101,6 +102,7 @@ func Load() {
 		FlutterwavePublicKey:   getEnv("FLUTTERWAVE_PUBLIC_KEY", ""),
 		FlutterwaveWebhookHash: getEnv("FLUTTERWAVE_WEBHOOK_HASH", ""),
 		FlutterwaveGHS:         getEnv("FLUTTERWAVE_GHS", "") == "true",
+		FlutterwaveProxyURL:    getEnv("FLUTTERWAVE_PROXY_URL", ""),
 		PaymentProviders:       splitList(getEnv("PAYMENT_PROVIDERS", "flutterwave,paystack")),
 		FXMarginPct:            parseFloat(getEnv("FX_MARGIN_PCT", "3"), 3),
 		FXNGNPerGHS:            parseFloat(getEnv("FX_NGN_PER_GHS", "0"), 0),

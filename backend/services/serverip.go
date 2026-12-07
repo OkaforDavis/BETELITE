@@ -39,10 +39,15 @@ func PublicIP(ctx context.Context, fresh bool) string {
 		return ip
 	}
 	ipCache.Unlock()
-	for _, u := range []string{"https://api.ipify.org", "https://checkip.amazonaws.com", "https://ifconfig.me/ip"} {
+	client, urls := ipClient, []string{"https://api.ipify.org", "https://checkip.amazonaws.com", "https://ifconfig.me/ip"}
+	if c := proxyClient(8 * time.Second); c != nil {
+		// Flutterwave sees the relay's fixed address (the relay only allows ipify besides Flutterwave).
+		client, urls = c, []string{"https://api.ipify.org"}
+	}
+	for _, u := range urls {
 		req, _ := http.NewRequestWithContext(ctx, "GET", u, nil)
 		req.Header.Set("User-Agent", "CrestArena/1.0")
-		resp, err := ipClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			continue
 		}
