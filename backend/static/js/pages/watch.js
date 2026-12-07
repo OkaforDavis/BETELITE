@@ -6,9 +6,16 @@ import { gameChips } from '../components.js';
 import { navigate } from '../router.js';
 import * as rt from '../realtime.js';
 import { tipButton, bindTipButtons } from '../tips.js';
+import { inApp, isAndroid, appCanStreamScreen, appStartScreenStream, appStopScreenStream } from '../native.js';
 
 const LIVEKIT_SRC = 'https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js';
-const canShareScreen = !!navigator.mediaDevices?.getDisplayMedia && !/android|iphone|ipad/i.test(navigator.userAgent);
+const browserScreen = !!navigator.mediaDevices?.getDisplayMedia && !/android|iphone|ipad/i.test(navigator.userAgent);
+const appScreen = appCanStreamScreen(); // the Android app streams the screen itself
+const canShareScreen = browserScreen || appScreen;
+const screenHint = () => canShareScreen ? '' : inApp
+  ? 'Update the CrestArena app to stream your screen. Until then, use your camera.'
+  : isAndroid ? "Phone browsers can't share the screen. Get the CrestArena app to stream your screen, or use your camera."
+  : "Phone browsers can't share the screen. Use your camera, or go live from a computer to share your screen.";
 
 export default async function watch(view, { id }) {
   return id ? room(view, id) : list(view);
@@ -51,14 +58,19 @@ async function goLive() {
       <div class="field"><span class="label">Source</span><div class="seg" id="src">
         <button type="button" data-src="camera" class="active">${ic('camera')} Camera</button>
         <button type="button" data-src="screen" ${canShareScreen ? '' : 'disabled'}>${ic('monitor')} Screen</button></div>
-        ${canShareScreen ? '' : html`<p class="hint">Phone browsers can't share the screen. Use your camera, or go live from a computer to share your screen.</p>`}</div>
+        ${canShareScreen ? '' : html`<p class="hint">${screenHint()}</p>`}
+        ${appScreen ? html`<p class="hint" id="src-hint" hidden>After you tap Start, Android asks to record your screen. Tap <b>Start now</b>, then open your game. Stop any time from the notification.</p>` : ''}</div>
       <div class="sheet-actions"><button class="btn primary block" type="submit">${ic('radio')} Start streaming</button></div></form>`), {
     label: 'Go live',
     onMount(root, close) {
       let source = 'camera';
       const bindG = () => root.querySelectorAll('[data-game]').forEach((b) => (b.onclick = () => { game = b.dataset.game; root.querySelector('#g').innerHTML = String(gameChips(game)); bindG(); }));
       bindG();
-      root.querySelectorAll('[data-src]').forEach((b) => (b.onclick = () => { source = b.dataset.src; root.querySelectorAll('[data-src]').forEach((x) => x.classList.toggle('active', x === b)); }));
+      root.querySelectorAll('[data-src]').forEach((b) => (b.onclick = () => {
+        source = b.dataset.src;
+        root.querySelectorAll('[data-src]').forEach((x) => x.classList.toggle('active', x === b));
+        const h = root.querySelector('#src-hint'); if (h) h.hidden = source !== 'screen';
+      }));
       root.querySelector('#gl').onsubmit = (e) => {
         e.preventDefault();
         busy(e.target.querySelector('[type=submit]'), async () => {
@@ -89,6 +101,7 @@ async function room(view, id) {
   const video = view.querySelector('#video');
   const chat = view.querySelector('#chat');
   let lk = null;
+  let offApp = null;
 
   try {
     await loadScript(LIVEKIT_SRC);
@@ -99,25 +112,28 @@ async function room(view, id) {
       ${s && !isHost ? tipButton({ to: s.hostId, name: s.hostName, context: 'stream', refId: s.id }) : ''}</div>`);
     bindTipButtons(view.querySelector('#meta'));
 
-    const L = window.LivekitClient;
-    lk = new L.Room({ adaptiveStream: true, dynacast: true });
-    lk.on(L.RoomEvent.TrackSubscribed, (track) => {
-      if (track.kind === 'video') track.attach(video);
-      if (track.kind === 'audio') { track.attach(video); view.querySelector('#unmute').hidden = false; }
-    });
-    lk.on(L.RoomEvent.Disconnected, () => toast('The stream has ended', 'info'));
-    await lk.connect(url, token);
+    const source = sessionStorage.getItem('crestarena.stream-source') || 'camera';
+    if (isHost && source === 'screen' && appScreen) offApp = await appHost(view, id, s);
+    else {
+      const L = window.LivekitClient;
+      lk = new L.Room({ adaptiveStream: true, dynacast: true });
+      lk.on(L.RoomEvent.TrackSubscribed, (track) => {
+        if (track.kind === 'video') track.attach(video);
+        if (track.kind === 'audio') { track.attach(video); view.querySelector('#unmute').hidden = false; }
+      });
+      lk.on(L.RoomEvent.Disconnected, () => toast('The stream has ended', 'info'));
+      await lk.connect(url, token);
 
-    if (isHost) {
-      const source = sessionStorage.getItem('crestarena.stream-source') || 'camera';
-      if (source === 'screen') await lk.localParticipant.setScreenShareEnabled(true, { audio: true });
-      else await lk.localParticipant.setCameraEnabled(true);
-      await lk.localParticipant.setMicrophoneEnabled(true);
-      const pub = [...lk.localParticipant.videoTrackPublications.values()][0];
-      pub?.track?.attach(video);
-      const end = view.querySelector('#end');
-      end.hidden = false;
-      end.onclick = async () => { await del('/streams/' + id).catch(() => {}); lk.disconnect(); navigate('/watch'); };
+      if (isHost) {
+        if (source === 'screen') await lk.localParticipant.setScreenShareEnabled(true, { audio: true });
+        else await lk.localParticipant.setCameraEnabled(true);
+        await lk.localParticipant.setMicrophoneEnabled(true);
+        const pub = [...lk.localParticipant.videoTrackPublications.values()][0];
+        pub?.track?.attach(video);
+        const end = view.querySelector('#end');
+        end.hidden = false;
+        end.onclick = async () => { await del('/streams/' + id).catch(() => {}); lk.disconnect(); navigate('/watch'); };
+      }
     }
   } catch (e) {
     toastError(e);
@@ -145,7 +161,41 @@ async function room(view, id) {
   };
   const offDenied = rt.on('chat_denied', (d) => { if (d.room === roomName) toast(d.reason, 'info'); });
 
-  return () => { off(); offDenied(); rt.leaveRoom(roomName); lk?.disconnect(); };
+  return () => { off(); offDenied(); offApp?.(); rt.leaveRoom(roomName); lk?.disconnect(); };
+}
+
+// Host in the Android app with "Screen": the app streams the phone's screen
+// itself (it keeps going while you play); this page shows the status, the End
+// button and the chat. Returns a cleanup function.
+async function appHost(view, id, s) {
+  const wrap = view.querySelector('.video-wrap');
+  const end = view.querySelector('#end');
+  const panel = (icon, title, text, retry) => {
+    wrap.innerHTML = String(html`<div class="app-live">
+      <div class="icon-tile ${retry ? 'warn' : 'danger'}">${ic(icon)}</div>
+      <div class="h3">${title}</div><div class="small muted">${text}</div>
+      ${retry ? html`<button class="btn primary sm" id="app-retry">${ic('radio')} Start streaming</button>` : ''}</div>`);
+    const b = wrap.querySelector('#app-retry');
+    if (b) b.onclick = () => busy(b, start);
+  };
+  const start = async () => {
+    panel('monitor', 'Getting ready…', 'Allow the microphone, then tap Start now when Android asks to record your screen.');
+    try {
+      const { token, url, appKey } = await post(`/streams/${id}/token`, { device: 'app' });
+      await appStartScreenStream({ url, token, streamId: id, appKey, title: s?.title });
+      panel('radio', "You're live", 'Your screen is streaming. Open your game now. Viewers see everything on your screen, so close private chats first. Stop from here or from the notification.');
+    } catch (e) {
+      const cancelled = /cancel/i.test(e.message || '');
+      panel('monitor', cancelled ? 'Not streaming yet' : "Couldn't start", cancelled ? 'Android needs your OK to record the screen. Tap Start streaming and choose Start now.' : e.message, true);
+    }
+  };
+  end.hidden = false;
+  end.onclick = async () => { appStopScreenStream(); await del('/streams/' + id).catch(() => {}); navigate('/watch'); };
+  // Stopped from the notification or Android's own controls.
+  const stopped = (e) => { if (e.detail === id) { toast('Your stream has ended', 'info'); navigate('/watch'); } };
+  window.addEventListener('crestnative:live_stopped', stopped);
+  await start();
+  return () => window.removeEventListener('crestnative:live_stopped', stopped);
 }
 
 function loadScript(src) {

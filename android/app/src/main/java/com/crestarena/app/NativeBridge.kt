@@ -54,6 +54,8 @@ class NativeBridge(private val a: MainActivity) {
         put("token", Prefs.fcmToken(a) ?: "")
         put("deviceKey", Prefs.deviceKey(a) ?: "")
         put("brand", Build.MANUFACTURER)
+        put("screenStream", Build.VERSION.SDK_INT >= 23) // can stream the screen (Go live → Screen)
+        put("live", LiveStream.streamId ?: "")
     }.toString()
 
     /** Answers {kind:"fcm", token} or {kind:"socket"}. */
@@ -164,8 +166,33 @@ class NativeBridge(private val a: MainActivity) {
             })
     }
 
+    /**
+     * Go live → Screen: asks for the microphone, then Android's screen-capture
+     * prompt, then streams. Answers true when live.
+     */
+    @JavascriptInterface
+    fun startScreenStream(id: String, url: String, token: String, streamId: String, appKey: String, title: String) = ui.execute {
+        if (LiveStream.isLive && LiveStream.streamId == streamId) { resolve(id, true, "true"); return@execute }
+        a.askPermissions(arrayOf(Manifest.permission.RECORD_AUDIO)) { got ->
+            if (got[Manifest.permission.RECORD_AUDIO] != true) {
+                resolve(id, false, JSONObject.quote("Allow the microphone so viewers can hear you and your game. Open app settings → Permissions → Microphone."))
+                return@askPermissions
+            }
+            a.askScreen { data ->
+                if (data == null) { resolve(id, false, JSONObject.quote("cancelled")); return@askScreen }
+                LiveStream.start(a, url, token, data, streamId, appKey, title) { err ->
+                    if (err == null) resolve(id, true, "true") else resolve(id, false, JSONObject.quote(err))
+                }
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun stopScreenStream() = ui.execute { LiveStream.stop(a, notifyServer = true) }
+
     @JavascriptInterface
     fun signOut() {
+        ui.execute { LiveStream.stop(a, notifyServer = true) }
         Prefs.setSocketKey(a, null)
         Prefs.setDeviceKey(a, null)
         Badge.set(a, 0)
