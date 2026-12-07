@@ -159,6 +159,47 @@ function payoutHealthCard(d) {
     <p class="tiny faint" style="margin-top:8px">The server also asks the provider itself every few minutes about every payout still sending, so each one ends as <b>Paid ✓</b> or <b>Failed</b> (money back to the player) even if a message is lost.${h.oldest ? ' Oldest still sending: ' + timeAgo(h.oldest) + '.' : ''}</p></div>`;
 }
 
+// Test payments: a Paystack TEST key lets anyone "pay" with a test number.
+// The server now refuses those; this finds the ones credited before, and
+// takes them back out of the wallets.
+function testPayCard() {
+  if (!can('money')) return '';
+  return html`<div class="card flat" id="tp-card" style="margin-bottom:14px">
+    <div class="h3 row" style="gap:8px">${ic('alert')}<span>Test payments</span></div>
+    <p class="tiny faint" style="margin-top:6px">Finds wallets that were credited by Paystack TEST payments (not real money) and lets you take that money back. It checks every Paystack top-up of the last 90 days, so it takes a minute.</p>
+    <div id="tp-out"></div>
+    <button class="btn secondary block" id="tp-find" style="margin-top:10px">Find test payments</button></div>`;
+}
+function bindTestPay(body) {
+  const card = body.querySelector('#tp-card');
+  if (!card) return;
+  const out = card.querySelector('#tp-out');
+  const find = async () => {
+    const { deposits: list, testKeys } = await get('/admin/test-payments');
+    const warn = testKeys?.length ? html`<div class="notice danger" style="margin-top:8px">${ic('alert')}<div class="small">The Paystack key for <b>${testKeys.join(' and ')}</b> in Render is a <b>TEST</b> key. Players can't pay with it now. Put the <b>LIVE</b> secret and public keys in Render${testKeys.includes('GHS') ? ' (PAYSTACK_SECRET_KEY_GH, PAYSTACK_PUBLIC_KEY_GH)' : ''} after removing the test payments below.</div></div>` : '';
+    if (!list.length) { out.innerHTML = String(html`${warn}<div class="notice brand" style="margin-top:8px"><div class="small">✓ No test payments in any wallet.</div></div>`); return; }
+    out.innerHTML = String(html`${warn}<div class="list" style="margin-top:8px">${list.map((d) => html`<label class="list-row" style="gap:10px;align-items:flex-start">
+        <input type="checkbox" data-tp="${d.reference}" checked style="margin-top:4px">
+        <div class="grow" style="min-width:0"><a class="small" href="/admin/users/${d.userId}"><b>${d.username || 'Player'}</b></a>
+          <div class="tiny faint" style="word-break:break-all">${timeAgo(d.paidAt)} · ${d.reason === 'test' ? 'Paystack TEST payment' : 'not found on live Paystack'} · ${d.reference}</div>
+          ${d.balance < d.amount ? html`<div class="tiny danger-text">Wallet has only ${money(d.balance, d.currency)}: the rest was already used.</div>` : ''}</div>
+        <b class="num danger-text">${money(d.amount, d.currency)}</b></label>`)}</div>
+      <button class="btn danger block" id="tp-undo" style="margin-top:10px">Remove ticked payments from wallets</button>`);
+    out.querySelector('#tp-undo').onclick = async (e) => {
+      const refs = [...out.querySelectorAll('[data-tp]:checked')].map((x) => x.dataset.tp);
+      if (!refs.length) return toast('Tick at least one payment', 'info');
+      if (!(await confirmSheet({ title: `Remove ${refs.length} test payment${refs.length === 1 ? '' : 's'}?`, message: 'Each one is checked with Paystack again first. The money comes out of the wallets and the players are told why. Real payments are never touched.', confirm: 'Remove', danger: true }))) return;
+      busy(e.currentTarget, async () => {
+        const { results } = await post('/admin/test-payments/undo', { references: refs });
+        const ok = results.filter((r) => !r.error), short = ok.filter((r) => r.short > 0);
+        toast(`Removed ${ok.length} of ${results.length}.${short.length ? ` ${short.length} player${short.length === 1 ? ' had' : 's had'} already used some of it: check them.` : ''}`, short.length || ok.length < results.length ? 'info' : undefined);
+        await find();
+      });
+    };
+  };
+  card.querySelector('#tp-find').onclick = (e) => busy(e.currentTarget, async () => { await find(); e.target.closest('button').textContent = 'Check again'; });
+}
+
 // What the provider says about one payout.
 function payoutStatus(w) {
   const who = w.provider === 'paystack' ? 'Paystack' : 'Flutterwave';
@@ -176,8 +217,9 @@ function payoutStatus(w) {
 async function withdrawals(body, redraw) {
   const [{ withdrawals: list }, bal, ips, health] = await Promise.all([get('/admin/withdrawals?status=' + wdStatus), can('money') ? get('/admin/payout-balances').catch(() => null) : null,
     get('/admin/server-ips').catch(() => null), get('/admin/payout-health').catch(() => null)]);
-  const seg = html`${serverIPCard(ips)}${payoutHealthCard(health)}<div class="chips" style="margin-bottom:12px">${WD_TABS.map(([k, l]) => html`<button class="chip ${k === wdStatus ? 'active' : ''}" data-wds="${k}">${l}</button>`)}</div>`;
+  const seg = html`${serverIPCard(ips)}${testPayCard()}${payoutHealthCard(health)}<div class="chips" style="margin-bottom:12px">${WD_TABS.map(([k, l]) => html`<button class="chip ${k === wdStatus ? 'active' : ''}" data-wds="${k}">${l}</button>`)}</div>`;
   const bindSeg = () => {
+    bindTestPay(body);
     body.querySelectorAll('[data-wds]').forEach((b) => (b.onclick = () => { wdStatus = b.dataset.wds; redraw(); }));
     body.querySelectorAll('[data-copy-ip]').forEach((b) => (b.onclick = () => copyText(b.dataset.copyIp, 'Copied ' + b.dataset.copyIp)));
     body.querySelectorAll('[data-added-ip]').forEach((b) => (b.onclick = () => busy(b, async () => {
@@ -578,7 +620,7 @@ const PERM_INFO = {
   money: ['Money', 'Revenue, wallet changes, refunds and withdrawals of any size'],
 };
 const ACTIONS = { admin_set: 'set admin powers', admin_removed: 'removed admin', withdrawal_approved: 'approved withdrawal', withdrawal_rejected: 'rejected withdrawal',
-  withdrawal_marked_paid: 'marked withdrawal paid', wallet_adjusted: 'adjusted a wallet' };
+  withdrawal_marked_paid: 'marked withdrawal paid', wallet_adjusted: 'adjusted a wallet', test_payment_removed: 'removed a test payment' };
 
 async function adminsTab(body, redraw) {
   const { admins, log, perms, withdrawalLimit, ownerId } = await get('/admin/admins');

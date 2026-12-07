@@ -135,6 +135,33 @@ func SetupAdminRoutes(api fiber.Router) {
 		return utils.SendSuccess(c, fiber.Map{"users": list, "total": total})
 	})
 
+	// Test payments credited as real money: find them, and take them back.
+	admin.Get("/test-payments", middleware.RequirePerm(services.PermMoney), func(c *fiber.Ctx) error {
+		list, err := services.FindTestDeposits(c.Context())
+		if err != nil {
+			return utils.SendError(c, 500, err.Error())
+		}
+		return utils.SendSuccess(c, fiber.Map{"deposits": list, "testKeys": services.PaystackTestKeys()})
+	})
+	admin.Post("/test-payments/undo", middleware.RequirePerm(services.PermMoney), func(c *fiber.Ctx) error {
+		var req struct {
+			References []string `json:"references"`
+		}
+		if err := c.BodyParser(&req); err != nil || len(req.References) == 0 || len(req.References) > 100 {
+			return utils.SendError(c, 400, "Pick the payments to remove")
+		}
+		results := []fiber.Map{}
+		for _, ref := range req.References {
+			removed, short, err := services.UndoTestDeposit(c.Context(), middleware.GetUID(c), ref)
+			r := fiber.Map{"reference": ref, "removed": removed, "short": short}
+			if err != nil {
+				r["error"] = err.Error()
+			}
+			results = append(results, r)
+		}
+		return utils.SendSuccess(c, fiber.Map{"results": results})
+	})
+
 	// Manual balance correction (always logged with the admin and reason).
 	admin.Post("/balance", middleware.RequirePerm(services.PermMoney), func(c *fiber.Ctx) error {
 		var req struct {
