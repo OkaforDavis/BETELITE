@@ -277,6 +277,26 @@
       dot: function (s) { x.beginPath(); x.arc(0, 0, s, 0, 7); x.fill(); },
       rect: function (s, p) { var k = Math.abs(Math.cos(p.rot * 2)); x.fillRect(-s, -s * 0.6 * k, s * 2, s * 1.2 * k + 0.5); },
       petal: function (s) { x.beginPath(); x.ellipse(0, 0, s, s * 0.55, 0, 0, 7); x.fill(); },
+      // Christmas ornament: shaded ball, gold cap and a short string.
+      bauble: function (s, p) {
+        x.strokeStyle = 'rgba(255,236,170,.7)'; x.lineWidth = Math.max(1, s * 0.08);
+        x.beginPath(); x.moveTo(0, -s * 1.15); x.lineTo(0, -s * 1.9); x.stroke();
+        x.fillStyle = '#D9A93A'; x.fillRect(-s * 0.3, -s * 1.2, s * 0.6, s * 0.32);
+        var g = x.createRadialGradient(-s * 0.35, -s * 0.4, s * 0.1, 0, 0, s);
+        g.addColorStop(0, p.hi); g.addColorStop(0.45, p.c); g.addColorStop(1, p.lo);
+        x.fillStyle = g; x.beginPath(); x.arc(0, 0, s, 0, 7); x.fill();
+        x.fillStyle = 'rgba(255,255,255,.55)'; x.beginPath(); x.ellipse(-s * 0.38, -s * 0.42, s * 0.22, s * 0.13, -0.6, 0, 7); x.fill();
+      },
+      gstar: function (s) {
+        var g = x.createLinearGradient(0, -s, 0, s); g.addColorStop(0, '#FFE9A3'); g.addColorStop(1, '#D9A93A');
+        x.fillStyle = g; x.beginPath();
+        for (var i = 0; i < 10; i++) { var r = i % 2 ? s * 0.42 : s, a = i * Math.PI / 5 - Math.PI / 2; x.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+        x.closePath(); x.fill();
+      },
+      twinkle: function (s, p) {
+        var k = 0.55 + 0.45 * Math.sin(p.life * 0.12 + p.ph); x.globalAlpha *= k; x.fillStyle = '#fff';
+        x.beginPath(); x.moveTo(0, -s); x.quadraticCurveTo(0, 0, s, 0); x.quadraticCurveTo(0, 0, 0, s); x.quadraticCurveTo(0, 0, -s, 0); x.quadraticCurveTo(0, 0, 0, -s); x.fill();
+      },
       flake: function (s, p) { x.strokeStyle = p.c; x.lineWidth = Math.max(1, s * 0.25); x.beginPath(); for (var i = 0; i < 3; i++) { var a = i * Math.PI / 3; x.moveTo(-Math.cos(a) * s, -Math.sin(a) * s); x.lineTo(Math.cos(a) * s, Math.sin(a) * s); } x.stroke(); }
     };
     function add(p) { if (P.length > cap * 3) return; p.life = 0; P.push(p); kick(); }
@@ -284,12 +304,13 @@
       if (hidden) { running = false; return; }
       x.clearRect(0, 0, W, H);
       if (ambient && t < ambientUntil) ambient(t);
+      var dim = document.querySelector('.sheet') ? 0.18 : 1;
       for (var i = P.length - 1; i >= 0; i--) {
         var p = P[i]; p.life++;
         p.vy += p.g || 0; if (p.drag) { p.vx *= p.drag; p.vy *= p.drag; }
         if (p.sway) { p.ph += 0.03; p.x += Math.sin(p.ph) * p.sway; }
         p.x += p.vx || 0; p.y += p.vy || 0; p.rot = (p.rot || 0) + (p.vr || 0);
-        x.globalAlpha = (p.max ? Math.max(0, 1 - p.life / p.max) : 1) * (p.a == null ? 1 : p.a); x.fillStyle = p.c;
+        x.globalAlpha = (p.max ? Math.max(0, 1 - p.life / p.max) : 1) * (p.a == null ? 1 : p.a) * (p.amb ? dim : 1); x.fillStyle = p.c;
         x.save(); x.translate(p.x, p.y); x.rotate(p.rot); shapes[p.sh](p.s, p); x.restore();
         if ((p.max && p.life > p.max) || p.y > H + 40 || p.y < -80 || p.x < -80 || p.x > W + 80) P.splice(i, 1);
       }
@@ -312,7 +333,16 @@
       ambient: function (kind, cols, ms) {
         ambientUntil = performance.now() + ms;
         ambient = function (t) {
-          if (kind === 'snow') { if (P.length < Math.min(cap, innerWidth / 9)) add({ x: R() * W, y: -10, vy: (0.4 + R() * 0.9) * dpr, sway: 0.5 * dpr, ph: R() * 6, s: (1 + R() * 2.4) * dpr, c: '#fff', a: 0.55 + R() * 0.45, sh: 'dot' }); }
+          if (kind === 'xmas') {
+            if (P.length < Math.min(SMALL ? 9 : 16, innerWidth / 40) && R() < 0.03) {
+              var r = R(), base = { x: R() * W, y: -30 * dpr, vy: (0.35 + R() * 0.45) * dpr, sway: 0.35 * dpr, ph: R() * 6, rot: (R() - 0.5) * 0.5, amb: 1 };
+              if (r < 0.4) { base.sh = 'gstar'; base.s = (5 + R() * 4) * dpr; base.vr = (R() - 0.5) * 0.012; base.a = 0.95; }
+              else if (r < 0.75) { var pal = [['#E53935', '#FF8A80', '#7F1414'], ['#2E9E5B', '#9BE7B8', '#0E4A28'], ['#D9A93A', '#FFF0B8', '#7A5A10']][(R() * 3) | 0]; base.sh = 'bauble'; base.s = (5 + R() * 3.5) * dpr; base.c = pal[0]; base.hi = pal[1]; base.lo = pal[2]; base.rot = (R() - 0.5) * 0.3; base.a = 0.95; }
+              else { base.sh = 'twinkle'; base.s = (3 + R() * 3) * dpr; base.a = 0.9; base.vy *= 0.7; }
+              add(base);
+            }
+          }
+          else if (kind === 'snow') { if (P.length < Math.min(cap, innerWidth / 9)) add({ x: R() * W, y: -10, vy: (0.4 + R() * 0.9) * dpr, sway: 0.5 * dpr, ph: R() * 6, s: (1 + R() * 2.4) * dpr, c: '#fff', a: 0.55 + R() * 0.45, sh: 'dot' }); }
           else if (kind === 'hearts') { if (R() < 0.05) add({ x: R() * W, y: H + 20, vy: -(0.8 + R()) * dpr, sway: 0.6 * dpr, ph: R() * 6, s: (8 + R() * 10) * dpr, c: cols[(R() * cols.length) | 0], a: 0.8, sh: 'heart' }); }
           else if (kind === 'petals') { if (R() < 0.1) add({ x: R() * W, y: -10, vx: 0.4 * dpr, vy: (0.7 + R()) * dpr, sway: 0.6 * dpr, ph: R() * 6, rot: R() * 6, vr: 0.03, s: (5 + R() * 6) * dpr, c: cols[(R() * cols.length) | 0], a: 0.9, sh: 'petal' }); }
           else if (kind === 'sparkles') { if (R() < 0.14) add({ x: R() * W, y: R() * H * 0.7, s: (3 + R() * 4) * dpr, c: cols[(R() * cols.length) | 0], max: 70, sh: 'star' }); }
@@ -663,7 +693,7 @@
       });
     });
     mo.observe(document.body, { childList: true, subtree: true });
-    if (on('effects', 'on') && !RM) { var k = 'ch-fx-' + current.id, seen = false; try { seen = !!sessionStorage.getItem(k); sessionStorage.setItem(k, '1'); } catch (e) {} fx.ambient(current.fx, current.burst, current.fx === 'snow' ? 1e12 : (seen ? 0 : 6000)); }
+    if (on('effects', 'on') && !RM) { var k = 'ch-fx-' + current.id, seen = false; try { seen = !!sessionStorage.getItem(k); sessionStorage.setItem(k, '1'); } catch (e) {} fx.ambient(current.fx === 'snow' ? 'xmas' : current.fx, current.burst, current.fx === 'snow' ? 1e12 : (seen ? 0 : 6000)); }
     setTimeout(function () { if (current) spawnHunt(current, 2); }, 1600);
     trail(current);
     if (on('greeting', 'on')) { var gk = 'ch-greet-' + current.id + '-' + dayKey, seenG = false; try { seenG = !!sessionStorage.getItem(gk); sessionStorage.setItem(gk, '1'); } catch (e) {} if (!seenG) setTimeout(function () { if (current) toast(fill(current.greet)); }, 1500); }
