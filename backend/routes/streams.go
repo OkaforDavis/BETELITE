@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"crypto/subtle"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,7 @@ type Stream struct {
 	Game      string    `json:"game"`
 	MatchID   string    `json:"matchId,omitempty"`
 	StartedAt time.Time `json:"startedAt"`
+	appKey    string    // lets the Android app end the stream it is sending (no sign-in there)
 }
 
 var (
@@ -72,6 +74,27 @@ func SetupStreamRoutes(api fiber.Router, hub *ws.Hub) {
 			return fail(c, err)
 		}
 		return utils.SendSuccess(c, fiber.Map{"tip": res})
+	})
+
+	// The Android app ends its screen stream (Stop in the notification, or
+	// Android stopped the capture). It has no sign-in, only the stream's key.
+	api.Post("/streams/:id/end-app", func(c *fiber.Ctx) error {
+		var req struct {
+			Key string `json:"key"`
+		}
+		c.BodyParser(&req)
+		streamsMu.Lock()
+		s, ok := streams[c.Params("id")]
+		if ok && s.appKey != "" && subtle.ConstantTimeCompare([]byte(s.appKey), []byte(req.Key)) == 1 {
+			delete(streams, s.ID)
+		} else {
+			ok = false
+		}
+		streamsMu.Unlock()
+		if ok {
+			ws.BroadcastEvent(hub, "stream_end", fiber.Map{"id": s.ID})
+		}
+		return utils.SendSuccess(c, fiber.Map{"ended": ok})
 	})
 
 	st := api.Group("/streams", middleware.AuthRequired())
@@ -135,18 +158,38 @@ func SetupStreamRoutes(api fiber.Router, hub *ws.Hub) {
 		if !ok {
 			return utils.SendError(c, 404, "This stream has ended")
 		}
+		var req struct {
+			Device string `json:"device"`
+		}
+		c.BodyParser(&req)
 		uid := middleware.GetUID(c)
 		isHost := s.HostID == uid
+		// The host's Android app streams the screen itself, as a second
+		// participant next to the host's web page.
+		identity, appKey := uid, ""
+		if isHost && req.Device == "app" {
+			identity = uid + "#app"
+			streamsMu.Lock()
+			if s.appKey == "" {
+				s.appKey = utils.GenerateBaseID() + utils.GenerateBaseID()
+			}
+			appKey = s.appKey
+			streamsMu.Unlock()
+		}
 		yes, no := true, false
 		grant := &auth.VideoGrant{RoomJoin: true, Room: s.ID, CanPublishData: &yes, CanPublish: &no}
 		if isHost {
 			grant.CanPublish = &yes
 		}
 		token, err := auth.NewAccessToken(config.Cfg.LiveKitAPIKey, config.Cfg.LiveKitAPISecret).
-			AddGrant(grant).SetIdentity(uid).SetName(services.Username(c.Context(), uid)).SetValidFor(4 * time.Hour).ToJWT()
+			AddGrant(grant).SetIdentity(identity).SetName(services.Username(c.Context(), uid)).SetValidFor(4 * time.Hour).ToJWT()
 		if err != nil {
 			return fail(c, err)
 		}
-		return utils.SendSuccess(c, fiber.Map{"token": token, "isHost": isHost, "url": config.Cfg.LiveKitURL})
+		out := fiber.Map{"token": token, "isHost": isHost, "url": config.Cfg.LiveKitURL}
+		if appKey != "" {
+			out["appKey"] = appKey
+		}
+		return utils.SendSuccess(c, out)
 	})
 }

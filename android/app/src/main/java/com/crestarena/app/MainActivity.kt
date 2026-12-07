@@ -12,7 +12,10 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.webkit.CookieManager
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -23,6 +26,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ImageView
 import org.json.JSONObject
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -35,10 +39,16 @@ class MainActivity : Activity() {
     private var fullView: View? = null
     private var fullCallback: WebChromeClient.CustomViewCallback? = null
     private var splash: View? = null
+    private var permsCallback: ((Map<String, Boolean>) -> Unit)? = null
+    private var screenCallback: ((Intent?) -> Unit)? = null
 
     companion object {
         /** Path of the page on screen (null when the app isn't visible): chats on screen don't ring. */
         @Volatile var visiblePath: String? = null
+        /** The open app window, so background work (the live stream) can tell the website. */
+        @Volatile var current: WeakReference<MainActivity>? = null
+        private const val PERMS_REQ = 43
+        private const val SCREEN_REQ = 44
         private const val FILE_REQ = 41
         private const val PERM_REQ = 42
         private val INSIDE = listOf("crestarena.com", "paystack.com", "paystack.co", "flutterwave.com", "ravepay.co", "firebaseapp.com")
@@ -47,6 +57,7 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        current = WeakReference(this)
         root = FrameLayout(this)
         web = WebView(this)
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -104,6 +115,26 @@ class MainActivity : Activity() {
                     fileCallback = null; false
                 }
             }
+            // Camera and microphone for "Go live" with the camera (crestarena.com only).
+            override fun onPermissionRequest(req: PermissionRequest) {
+                val host = req.origin.host ?: ""
+                if (host != "crestarena.com" && !host.endsWith(".crestarena.com")) { req.deny(); return }
+                val need = req.resources.mapNotNull {
+                    when (it) {
+                        PermissionRequest.RESOURCE_VIDEO_CAPTURE -> Manifest.permission.CAMERA
+                        PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Manifest.permission.RECORD_AUDIO
+                        else -> null
+                    }
+                }
+                if (need.isEmpty()) { req.deny(); return }
+                askPermissions(need.toTypedArray()) { got ->
+                    val allowed = req.resources.filter {
+                        (it == PermissionRequest.RESOURCE_VIDEO_CAPTURE && got[Manifest.permission.CAMERA] == true) ||
+                            (it == PermissionRequest.RESOURCE_AUDIO_CAPTURE && got[Manifest.permission.RECORD_AUDIO] == true)
+                    }
+                    if (allowed.isEmpty()) req.deny() else req.grant(allowed.toTypedArray())
+                }
+            }
             override fun onShowCustomView(view: View, callback: CustomViewCallback) {
                 fullView = view; fullCallback = callback
                 root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -143,6 +174,11 @@ class MainActivity : Activity() {
         if (Prefs.socketKey(this) != null && Push.mode(this) == "socket") BackupService.start(this)
     }
 
+    override fun onDestroy() {
+        if (current?.get() === this) current = null
+        super.onDestroy()
+    }
+
     override fun onPause() {
         visiblePath = null
         web.onPause()
@@ -168,7 +204,29 @@ class MainActivity : Activity() {
         if (requestCode == FILE_REQ) {
             fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
             fileCallback = null
+        } else if (requestCode == SCREEN_REQ) {
+            screenCallback?.invoke(if (resultCode == RESULT_OK) data else null)
+            screenCallback = null
         } else super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    /** Asks for Android permissions the player hasn't given yet; answers which ones we have. */
+    fun askPermissions(perms: Array<String>, cb: (Map<String, Boolean>) -> Unit) {
+        val missing = perms.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty() || Build.VERSION.SDK_INT < 23) { cb(perms.associateWith { true }); return }
+        permsCallback = cb
+        requestPermissions(missing.toTypedArray(), PERMS_REQ)
+    }
+
+    /** Android's "Start recording or casting?" prompt; answers the permission to capture, or null. */
+    fun askScreen(cb: (Intent?) -> Unit) {
+        screenCallback?.invoke(null)
+        screenCallback = cb
+        try {
+            startActivityForResult(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent(), SCREEN_REQ)
+        } catch (e: Exception) {
+            screenCallback = null; cb(null)
+        }
     }
 
     fun askNotifications(cb: (Boolean) -> Unit) {
@@ -178,6 +236,11 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+        if (requestCode == PERMS_REQ) {
+            val cb = permsCallback; permsCallback = null
+            cb?.invoke(permissions.associateWith { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED })
+            return
+        }
         if (requestCode == PERM_REQ) {
             val granted = results.isNotEmpty() && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
             if (!granted && Build.VERSION.SDK_INT >= 33 && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {

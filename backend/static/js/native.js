@@ -22,6 +22,8 @@ window.__crestNative = {
     delete waiting[id];
     if (ok) w.res(value); else w.rej(new Error(value || 'Cancelled'));
   },
+  // Things the app tells the page on its own (e.g. "live_stopped").
+  event(name, detail) { window.dispatchEvent(new CustomEvent('crestnative:' + name, { detail })); },
 };
 function call(method, ...args) {
   return new Promise((res, rej) => {
@@ -62,6 +64,12 @@ export async function appSignOut() {
 }
 
 export const appRequestBattery = () => N?.requestBattery();
+
+// Go live → Screen inside the app (app 1.2+): the app streams the phone's screen itself.
+export const appCanStreamScreen = () => !!N && !!nativeInfo().screenStream && typeof N.startScreenStream === 'function';
+export const appLiveStream = () => (N ? nativeInfo().live || '' : '');
+export const appStartScreenStream = ({ url, token, streamId, appKey, title }) => call('startScreenStream', url, token, streamId, appKey, title || '');
+export const appStopScreenStream = () => { try { N?.stopScreenStream(); } catch { /* old app */ } };
 export const appSetBadge = (n) => { try { N?.setBadge(n | 0); } catch { /* app 1.0 */ } };
 
 // A small buzz on the taps that matter (main buttons, tabs, chips), like a native app.
