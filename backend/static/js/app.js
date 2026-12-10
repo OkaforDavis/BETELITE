@@ -35,6 +35,7 @@ route('/support', () => import('./pages/support.js'), { tab: 'profile', skeleton
 route('/teams', () => import('./pages/teams.js'), { tab: 'play', skeleton: sk.notifications });
 route('/admin/users/:id', () => import('./pages/adminuser.js'), { tab: 'profile', skeleton: sk.notifications });
 route('/clips', () => import('./pages/clips.js'), { tab: 'home', skeleton: sk.notifications });
+route('/players/:id', () => import('./pages/player.js'), { tab: 'profile', skeleton: sk.notifications });
 route('/messages', () => import('./pages/messages.js'), { tab: 'profile', skeleton: sk.notifications });
 route('/messages/:uid', () => import('./pages/messages.js'), { tab: 'profile', skeleton: sk.notifications });
 route('/admin', () => import('./pages/admin.js'), { skeleton: sk.admin });

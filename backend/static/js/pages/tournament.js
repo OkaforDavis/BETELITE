@@ -57,7 +57,7 @@ export default async function tournamentPage(view, { id, query = {} }) {
         <div class="row" style="gap:8px">
           ${formatBadge(t)}
           <span class="badge">${t.gameName}</span>
-          ${t.hostId ? html`<span class="badge info">${ic('users')}Hosted by ${isHost ? 'you' : t.hostName}</span>` : ''}
+          ${t.hostId ? html`<span class="badge info">${ic('users')}Hosted by ${isHost ? 'you' : html`<span data-player="${t.hostId}" style="text-decoration:underline">${t.hostName}</span>`}</span>` : ''}
           ${t.membersOnly ? html`<span class="badge tier-pro">${ic('sparkles')}Members only</span>` : ''}
           ${t.status === 'active' ? html`<span class="badge live info">${ffa ? (t.room ? 'Room open' : 'Starting') : roundLabel}</span>` : ''}
           ${t.status === 'finished' ? html`<span class="badge">Finished</span>` : ''}
@@ -321,7 +321,7 @@ function table(t, rows, uid) {
   return html`<div class="card" style="padding:6px 4px;overflow-x:auto"><table class="table">
     <thead><tr><th>#</th><th>Player</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead>
     <tbody>${rows.map((r, i) => html`<tr class="${r.userId === uid ? 'me' : ''} ${i < paid ? 'prize' : ''}">
-      <td class="pos">${i + 1}</td><td><div class="row" style="gap:8px">${dotAvatar(r.userId, r.username, r.avatarUrl, "sm")}<div style="min-width:0"><div class="row" style="gap:6px"><span class="ellipsis" style="max-width:120px">${r.userId === uid ? "You" : r.username}</span>${tierBadge(r.tier)}</div><div class="tiny faint">${r.gamertag}</div></div></div></td>
+      <td class="pos">${i + 1}</td><td><div class="row" style="gap:8px" data-player="${r.userId === uid ? '' : r.userId}">${dotAvatar(r.userId, r.username, r.avatarUrl, "sm")}<div style="min-width:0"><div class="row" style="gap:6px"><span class="ellipsis" style="max-width:120px">${r.userId === uid ? "You" : r.username}</span>${tierBadge(r.tier)}</div><div class="tiny faint">${r.gamertag}</div></div></div></td>
       <td>${r.played}</td><td>${r.wins}</td><td>${r.draws}</td><td>${r.losses}</td><td>${r.goalsFor - r.goalsAgainst}</td><td class="pts">${r.points}</td></tr>`)}</tbody>
   </table></div><p class="tiny faint" style="margin-top:8px">Green positions win prizes.</p>`;
 }
@@ -351,7 +351,7 @@ function roomHostCard(t, f, uid) {
   const live = ['open', 'active'].includes(t.status);
   if (!live || t.room || !t.joined || t.canManage) return '';
   if (f.roomHostId === uid) return ''; // shown as "You run this room"
-  if (f.roomHostId) return html`<div class="notice brand" style="margin-top:12px">${ic('crown')}<div class="small"><b>${f.roomHostName} is hosting the room.</b>
+  if (f.roomHostId) return html`<div class="notice brand" style="margin-top:12px">${ic('crown')}<div class="small"><b><span data-player="${f.roomHostId}" style="text-decoration:underline">${f.roomHostName}</span> is hosting the room.</b>
     You'll get a loud alert with the Room ID.${f.roomHostDeadline ? html` If it isn't posted by ${new Date(f.roomHostDeadline).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}, another player takes over.` : ''}</div></div>`;
   if (f.canVolunteer) return html`<div class="card highlight" style="margin-top:12px">
     <div class="h2 row" style="gap:8px">${ic('crown')} Who hosts the room?</div>
@@ -420,7 +420,7 @@ function ffaTable(t, rows, uid) {
   const label = t.settings?.mode ? (gameInfo(t.game).settings?.modes.find((m) => m.id === t.settings.mode)?.scoreLabel || 'score') : 'score';
   const done = t.status === 'finished';
   const list = done ? [...rows].sort((a, b) => (a.position ?? 99) - (b.position ?? 99)) : rows;
-  return html`<div class="list">${list.map((r, i) => html`<div class="list-row ${r.userId === uid ? 'me' : ''}">
+  return html`<div class="list">${list.map((r, i) => html`<div class="list-row ${r.userId === uid ? 'me' : ''}" data-player="${r.userId === uid ? '' : r.userId}">
     <div class="pos num" style="width:22px;text-align:center;font-weight:700">${done ? (r.position === 1 ? ic('crown') : r.position) : i + 1}</div>
     ${dotAvatar(r.userId, r.username, r.avatarUrl, 'sm')}
     <div class="grow" style="min-width:0"><div class="row" style="gap:6px"><span class="ellipsis">${r.userId === uid ? 'You' : r.username}</span>${tierBadge(r.tier)}</div><div class="tiny faint ellipsis">${r.gamertag}</div></div>

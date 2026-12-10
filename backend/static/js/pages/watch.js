@@ -117,7 +117,7 @@ async function room(view, id) {
     const { token, isHost, url } = await post(`/streams/${id}/token`);
     const { streams } = await get('/streams');
     const s = streams.find((x) => x.id === id);
-    view.querySelector('#meta').innerHTML = String(html`<div class="row" style="gap:10px"><div class="grow" style="min-width:0"><div class="h3 ellipsis">${s?.title || 'Live'}</div><div class="small muted">${s?.hostName || ''} <span class="badge danger live" style="margin-left:6px">Live</span></div></div>
+    view.querySelector('#meta').innerHTML = String(html`<div class="row" style="gap:10px"><div class="grow" style="min-width:0"><div class="h3 ellipsis">${s?.title || 'Live'}</div><div class="small muted"><span data-player="${s && !isHost ? s.hostId : ''}">${s?.hostName || ''}</span> <span class="badge danger live" style="margin-left:6px">Live</span></div></div>
       ${s && !isHost ? tipButton({ to: s.hostId, name: s.hostName, context: 'stream', refId: s.id }) : ''}</div>`);
     bindTipButtons(view.querySelector('#meta'));
 

@@ -51,8 +51,8 @@ async function thread(view, other) {
     view.innerHTML = String(html`<div class="page" data-thread="${other}">
       <div class="row" style="gap:12px">
         <a class="icon-btn" href="/messages" aria-label="Back">${ic('chevronLeft')}</a>
-        <span class="av-dot ${t.with.online ? 'on' : ''}">${avatar(t.with.username, t.with.avatarUrl)}</span>
-        <div class="grow" style="min-width:0"><div class="h2 ellipsis">${t.with.username}</div>
+        <span class="av-dot ${t.with.online ? 'on' : ''}" data-player="${other}">${avatar(t.with.username, t.with.avatarUrl)}</span>
+        <div class="grow" style="min-width:0" data-player="${other}"><div class="h2 ellipsis">${t.with.username}</div>
           <div class="small ${t.with.online ? 'brand-text' : 'muted'}">${t.with.online ? 'Online now' : 'Offline'}</div></div>
         <button class="btn ghost sm" id="block">${t.blocked ? 'Unblock' : 'Block'}</button></div>
       <div class="card chat-card" style="margin-top:14px">

@@ -51,10 +51,10 @@ export default async function matchPage(view, { id }) {
           ${statusBadge(m.status, !mine)}
         </div>
         <div class="versus" style="margin:22px 0 18px">
-          <div class="side ${m.winnerId === m.homeId ? 'winner' : ''}">${avatar(m.homeName, m.homeAvatar, 'lg ' + (m.homeId === uid ? 'me' : ''))}
+          <div class="side ${m.winnerId === m.homeId ? 'winner' : ''}" data-player="${m.homeId === uid ? '' : m.homeId}">${avatar(m.homeName, m.homeAvatar, 'lg ' + (m.homeId === uid ? 'me' : ''))}
             <div class="name ellipsis">${team ? m.homeTeam : m.homeId === uid ? 'You' : m.homeName}</div><div class="tag ellipsis">${team ? 'captain ' + m.homeName : m.homeTag}</div></div>
           <div class="mid">${scoreLine(m)}</div>
-          <div class="side ${m.winnerId === m.awayId ? 'winner' : ''}">${avatar(m.awayName, m.awayAvatar, 'lg ' + (m.awayId === uid ? 'me' : ''))}
+          <div class="side ${m.winnerId === m.awayId ? 'winner' : ''}" data-player="${m.awayId === uid ? '' : m.awayId}">${avatar(m.awayName, m.awayAvatar, 'lg ' + (m.awayId === uid ? 'me' : ''))}
             <div class="name ellipsis">${team ? m.awayTeam : m.awayId === uid ? 'You' : m.awayName}</div><div class="tag ellipsis">${team ? 'captain ' + m.awayName : m.awayTag}</div></div>
         </div>
         ${lineupsBlock(m, uid)}

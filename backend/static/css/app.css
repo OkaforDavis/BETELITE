@@ -902,3 +902,6 @@ img { -webkit-user-drag: none; }
 #srv-ip summary { list-style: none; display: flex; align-items: center; gap: 6px; cursor: pointer; }
 #srv-ip summary::-webkit-details-marker { display: none; }
 #srv-ip .h3 { display: flex; align-items: center; gap: 8px; }
+
+/* Tap any player to open their profile. */
+[data-player]:not([data-player=""]) { cursor: pointer; }

@@ -38,7 +38,7 @@ export async function mountCupChat(el, t) {
     el.innerHTML = String(html`<div class="card chat-card cup-chat" data-cupchat="${t.id}">
       <div class="row between" style="gap:8px"><div class="h2">${ic('chat')} Cup chat</div>
         <span class="small ${online ? 'brand-text' : 'muted'} row" style="gap:6px"><span class="live-dot ${online ? 'on' : ''}"></span>${online} online</span></div>
-      <div class="member-strip" aria-label="Players">${members.map((m) => html`<a class="member" href="${m.userId === uid ? '#' : '/messages/' + m.userId}" title="${m.userId === uid ? 'You' : 'Message ' + m.username}">
+      <div class="member-strip" aria-label="Players">${members.map((m) => html`<a class="member" href="${m.userId === uid ? '#' : '/players/' + m.userId}" title="${m.userId === uid ? 'You' : m.username}">
         <span class="av-dot ${m.online ? 'on' : ''}">${avatar(m.username, m.avatarUrl, 'sm')}</span>
         <span class="tiny ellipsis">${m.userId === uid ? 'You' : m.username}</span>${m.host ? html`<span class="tiny brand-text">Host</span>` : ''}</a>`)}</div>
       <div class="chat-list" id="cup-list" aria-live="polite">${listHTML()}</div>
@@ -46,7 +46,7 @@ export async function mountCupChat(el, t) {
         <input class="input" name="text" maxlength="400" placeholder="Message everyone in the cup…" enterkeyhint="send">
         <button class="btn primary" type="submit" aria-label="Send">${ic('send')}</button></form>`
       : html`<p class="small muted center" style="margin-top:10px">This chat is closed.</p>`}
-      <p class="tiny faint" style="margin-top:10px">${ic('shield')} Be respectful. No links or phone numbers. Tap a player to message them privately.</p>
+      <p class="tiny faint" style="margin-top:10px">${ic('shield')} Be respectful. No links or phone numbers. Tap a player to see their profile and message them.</p>
     </div>`);
     scroll();
     const form = el.querySelector('#cup-form');
@@ -61,7 +61,7 @@ export async function mountCupChat(el, t) {
   };
   const listHTML = () => chat.messages.length
     ? html`${chat.messages.map((m) => html`<div class="msg ${m.userId === uid ? 'me' : ''}">
-        ${m.userId === uid ? '' : html`<div class="tiny brand-text">${m.username}</div>`}<div class="bubble">${m.body}</div>
+        ${m.userId === uid ? '' : html`<div class="tiny brand-text" data-player="${m.userId}">${m.username}</div>`}<div class="bubble">${m.body}</div>
         <div class="tiny faint">${timeAgo(m.createdAt)}</div></div>`)}`
     : html`<p class="small muted center" style="padding:18px 8px">No messages yet. Say hi to the other players.</p>`;
   const scroll = () => { const l = el.querySelector('#cup-list'); if (l) l.scrollTop = l.scrollHeight; };
