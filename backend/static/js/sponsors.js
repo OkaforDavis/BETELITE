@@ -112,7 +112,7 @@ function sponsorSheet(tid, onChange) {
 export async function adminSponsors(body, redraw) {
   const { sponsors } = await api('GET', '/admin/sponsors');
   if (!sponsors.length) { body.innerHTML = String(html`<div class="card flat">${empty('sparkles', 'No sponsors', 'Sponsors that hosts add to their cups appear here for approval.')}</div>`); return; }
-  body.innerHTML = String(html`<div class="list">${sponsors.map((s) => html`<div class="card" style="margin-bottom:12px">
+  body.innerHTML = String(html`<div class="list">${sponsors.map((s) => html`<div class="card" style="margin-bottom:12px" data-item="${s.tournamentId}">
     <div class="row between" style="gap:8px"><div class="h3">${s.name}</div>
       <span class="badge ${s.status === 'approved' ? 'brand' : s.status === 'rejected' ? 'danger' : 'warn'}">${s.status}</span></div>
     <div class="small muted">${s.cup} · host ${s.host}${s.link ? html` · <a href="${s.link}" target="_blank" rel="noopener nofollow">${domain(s.link)}</a>` : ''}</div>

@@ -133,14 +133,18 @@ func alertNewIP(ctx context.Context, ip string) {
 }
 
 // alertPayoutAdmins tells the owner and every admin who handles withdrawals.
-func alertPayoutAdmins(ctx context.Context, title, msg string) {
-	NotifyAdmins(ctx, PermWithdrawals, title, msg)
+func alertPayoutAdmins(ctx context.Context, title, msg string, link ...string) {
+	to := AdminLink("withdrawals", "", "")
+	if len(link) > 0 && link[0] != "" {
+		to = link[0]
+	}
+	NotifyAdminsAt(ctx, PermWithdrawals, title, msg, to)
 	if config.Cfg.AdminEmail != "" {
 		var owner string
 		db.Pool.QueryRow(ctx, `SELECT id FROM users WHERE LOWER(email) = LOWER($1) AND NOT EXISTS (SELECT 1 FROM admin_roles r WHERE r.user_id = users.id AND $2 = ANY(r.perms))`,
 			config.Cfg.AdminEmail, PermWithdrawals).Scan(&owner)
 		if owner != "" {
-			Notify(owner, "admin_review", title, msg, "/admin?tab=withdrawals", nil)
+			Notify(owner, "admin_review", title, msg, to, nil)
 		}
 	}
 }

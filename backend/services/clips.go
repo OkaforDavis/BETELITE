@@ -135,7 +135,7 @@ func UploadClip(ctx context.Context, uid string, in ClipInput) (string, error) {
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
-	NotifyAdmins(ctx, PermClips, "New clip to review", Username(ctx, uid)+" uploaded \""+in.Title+"\". Check it in Admin → Clips.")
+	NotifyAdminsAt(ctx, PermClips, "New clip to review", Username(ctx, uid)+" uploaded \""+in.Title+"\". Check it in Admin → Clips.", AdminLink("clips", id, "pending"))
 	return id, nil
 }
 

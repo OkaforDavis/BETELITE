@@ -102,8 +102,8 @@ func SetupSupportRoutes(api fiber.Router) {
 			VALUES ($1,$2,$3,$4,$5,NULLIF($6,''))`, id, uid, req.Category, req.Subject, req.Message, req.RefID); err != nil {
 			return fail(c, err)
 		}
-		services.NotifyAdmins(ctx, services.PermSupport, "New complaint: "+supportCategories[req.Category],
-			fmt.Sprintf("%s: %s", services.Username(ctx, uid), req.Subject))
+		services.NotifyAdminsAt(ctx, services.PermSupport, "New complaint: "+supportCategories[req.Category],
+			fmt.Sprintf("%s: %s", services.Username(ctx, uid), req.Subject), services.AdminLink("support", id, "open"))
 		return utils.SendSuccess(c, fiber.Map{"ticketId": id})
 	})
 }

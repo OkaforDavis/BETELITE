@@ -70,7 +70,7 @@ func setupAdminMoney(admin fiber.Router) {
 		if err != nil {
 			return fail(c, err)
 		}
-		services.NotifyAdmins(c.Context(), services.PermMoney, "Wallet country changed", middleware.GetEmail(c)+" moved a player's wallet to "+req.Currency)
+		services.NotifyAdminsAt(c.Context(), services.PermMoney, "Wallet country changed", middleware.GetEmail(c)+" moved a player's wallet to "+req.Currency, "/admin/users/"+c.Params("id"))
 		return utils.SendSuccess(c, fiber.Map{"balance": balance})
 	})
 }
