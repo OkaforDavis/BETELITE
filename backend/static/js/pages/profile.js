@@ -1,6 +1,6 @@
 import { api, get, put, del } from '../api.js';
 import { store } from '../store.js';
-import { html, ic, avatar, money, sheet, sheetHead, busy, toast, toastError, shareLink, copyText, passwordInput, bindPasswordToggles } from '../ui.js';
+import { html, ic, avatar, money, sheet, sheetHead, busy, toast, toastError, shareLink, copyText, passwordInput, bindPasswordToggles, focusOn } from '../ui.js';
 import { inviteLink } from '../invite.js';
 import { gameIdSheet } from '../gameid.js';
 import { tierBadge, TIER_NAMES } from '../components.js';
@@ -244,7 +244,10 @@ export default async function profilePage(view, { query }) {
   }
 
   draw();
-  if (query.section === 'games') view.querySelector('#games')?.scrollIntoView({ behavior: 'smooth' });
+  // Links like /profile?section=invite open the right part of the page.
+  const SECTIONS = { games: '#games', photo: '#photo', invite: '#copy-link', alerts: '#push', payout: '#paysettings', app: '#get-app', email: '#email' };
+  const target = view.querySelector(SECTIONS[query.section] || '#none');
+  focusOn(query.section === 'photo' ? target : target?.closest('.card, .list-row, section') || target);
   return onInstallable(draw); // show the install row when Chrome says it's possible
 }
 

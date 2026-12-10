@@ -135,7 +135,7 @@ func ClaimReferral(ctx context.Context, uid, code string) (string, error) {
 	}
 	name := Username(ctx, inviter)
 	Notify(inviter, "referral_joined", "A friend joined with your code",
-		Username(ctx, uid)+" signed up with your invite. You'll get your reward when they buy a membership.", "/profile", nil)
+		Username(ctx, uid)+" signed up with your invite. You'll get your reward when they buy a membership.", "/profile?section=invite", nil)
 	return name, nil
 }
 

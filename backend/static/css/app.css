@@ -94,6 +94,9 @@ html.holiday-ngindependence .tab.active::before { background: linear-gradient(90
 .appbar .spacer { flex: 1; }
 .appbar-title { font: 700 20px/1 var(--font-display); letter-spacing: 0.02em; }
 .page { padding: 16px 16px calc(var(--tabbar-h) + var(--safe-bottom) + 28px); animation: page-in 0.25s var(--ease); }
+/* What a link pointed at glows for a moment. */
+.flash { animation: flash 2.2s var(--ease, ease) 1; }
+@keyframes flash { 0%, 40% { box-shadow: 0 0 0 3px var(--brand), 0 0 24px var(--brand-soft, rgba(0,230,118,.35)); } 100% { box-shadow: 0 0 0 0 transparent; } }
 @keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 .tabbar {

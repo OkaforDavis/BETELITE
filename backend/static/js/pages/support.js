@@ -1,5 +1,5 @@
 import { get, post } from '../api.js';
-import { html, ic, timeAgo, empty, busy, toast } from '../ui.js';
+import { html, ic, timeAgo, empty, busy, toast, focusOn } from '../ui.js';
 
 const STATUS = { open: ['Waiting for reply', 'warn'], answered: ['Answered', 'brand'], closed: ['Resolved', ''] };
 
@@ -28,7 +28,7 @@ export default async function supportPage(view, { query }) {
       <div class="section-head" style="margin-top:24px"><h2 class="h2">Your messages</h2></div>
       ${tickets.length ? html`<div class="stack">${tickets.map((t) => {
         const [label, cls] = STATUS[t.status] || [t.status, ''];
-        return html`<div class="card">
+        return html`<div class="card" id="ticket-${t.id}">
           <div class="row between"><span class="badge ${cls}">${label}</span><span class="small faint">${timeAgo(t.createdAt)}</span></div>
           <div class="h3" style="margin-top:10px">${t.subject}</div>
           <div class="small muted">${categories[t.category] || t.category}${t.refId ? ' · ' + t.refId : ''}</div>
@@ -50,4 +50,6 @@ export default async function supportPage(view, { query }) {
     };
   }
   draw();
+  // A reply notification (/support?ticket=ID) opens on that message.
+  if (query.ticket) focusOn(view.querySelector('#ticket-' + CSS.escape(query.ticket)));
 }

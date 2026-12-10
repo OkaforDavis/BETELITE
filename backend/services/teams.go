@@ -226,7 +226,7 @@ func InviteToTeam(ctx context.Context, teamID, uid, who string) error {
 	if tag.RowsAffected() == 0 {
 		return userErr(409, "They're already in the team or invited")
 	}
-	Notify(target, "team_invite", "Team invite: "+name, Username(ctx, uid)+" invited you to their "+GameByID(game).Short+" team. Open Teams to accept.", "/teams", map[string]any{"teamId": teamID})
+	Notify(target, "team_invite", "Team invite: "+name, Username(ctx, uid)+" invited you to their "+GameByID(game).Short+" team. Open Teams to accept.", "/teams?team="+teamID, map[string]any{"teamId": teamID})
 	return nil
 }
 
@@ -264,7 +264,7 @@ func RespondToInvite(ctx context.Context, teamID, uid string, accept bool) error
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	Notify(captain, "team_joined", Username(ctx, uid)+" joined "+name, "Your team has a new player.", "/teams", map[string]any{"teamId": teamID})
+	Notify(captain, "team_joined", Username(ctx, uid)+" joined "+name, "Your team has a new player.", "/teams?team="+teamID, map[string]any{"teamId": teamID})
 	return nil
 }
 
@@ -301,7 +301,7 @@ func LeaveTeam(ctx context.Context, teamID, uid string) error {
 			if _, err := tx.Exec(ctx, "UPDATE teams SET captain_id = $2 WHERE id = $1", teamID, next); err != nil {
 				return err
 			}
-			defer Notify(next, "team_captain", "You're the new captain", Username(ctx, uid)+" left the team and made you captain.", "/teams", map[string]any{"teamId": teamID})
+			defer Notify(next, "team_captain", "You're the new captain", Username(ctx, uid)+" left the team and made you captain.", "/teams?team="+teamID, map[string]any{"teamId": teamID})
 		}
 	}
 	return tx.Commit(ctx)

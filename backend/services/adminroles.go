@@ -233,7 +233,7 @@ func notifyAdmins(ctx context.Context, perm, title, message, matchID string) {
 	}
 	rows.Close()
 	for _, id := range ids {
-		Notify(id, "admin_review", title, message, "/admin", map[string]any{"matchId": matchID})
+		Notify(id, "admin_review", title, message, "/admin?tab=review", map[string]any{"matchId": matchID})
 	}
 }
 

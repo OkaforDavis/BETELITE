@@ -1,6 +1,7 @@
 // Firebase is used for sign-in only. Money and profile live in the Go API.
 import { html, ic, $, busy, toast, passwordInput, bindPasswordToggles } from './ui.js';
 import { pendingInvite, setPendingInvite } from './invite.js';
+import { nextNotice } from './next.js';
 import { inApp, nativeInfo, appGoogleSignIn, appSignOut } from './native.js';
 
 // The server stamps FIREBASE_AUTH_DOMAIN into index.html. Serving the sign-in
@@ -69,6 +70,7 @@ export function renderAuth(root, mode = pendingInvite() ? 'signup' : 'signin', k
     <p class="tagline">Play. Prove it. Get paid.</p>
     ${invite ? html`<div class="notice brand" style="margin:-12px 0 18px">${ic('users')}<div class="small"><b>You've been invited!</b>
       Create your account and invite code <b>${invite}</b> is applied automatically.</div></div>` : ''}
+    <div class="next-notice">${nextNotice()}</div>
 
     <div class="seg" role="tablist" style="margin-bottom:20px">
       <button role="tab" class="${signup ? '' : 'active'}" data-mode="signin">Sign in</button>
