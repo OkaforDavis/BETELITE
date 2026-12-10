@@ -196,6 +196,14 @@ export async function shareLink({ title = 'CrestArena', text = '', url }) {
 export const empty = (iconName, title, text, action = '') => html`
   <div class="empty"><div class="icon-tile">${ic(iconName)}</div><div class="h3">${title}</div>
   <p class="small">${text}</p>${action ? html`<div style="margin-top:16px">${action}</div>` : ''}</div>`;
+// Scroll to what a link pointed at and make it glow for a moment.
+export function focusOn(el) {
+  if (!el) return;
+  requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 2400);
+}
+
 export const skeleton = (h = 120, n = 1) =>
   raw(Array.from({ length: n }, () => `<div class="skeleton" style="height:${h}px;margin-bottom:12px"></div>`).join(''));
 

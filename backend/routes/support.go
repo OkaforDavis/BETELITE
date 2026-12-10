@@ -150,7 +150,7 @@ func setupAdminSupport(admin fiber.Router) {
 		if err != nil {
 			return utils.SendError(c, 404, "Message not found")
 		}
-		services.Notify(uid, "support", "Reply from CrestArena support", subject+": tap to read the reply.", "/support", nil)
+		services.Notify(uid, "support", "Reply from CrestArena support", subject+": tap to read the reply.", "/support?ticket="+c.Params("id"), nil)
 		return utils.SendSuccess(c, fiber.Map{})
 	})
 }

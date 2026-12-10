@@ -1,12 +1,13 @@
 // Teams: make a saved team, invite players, accept invites, leave.
 import { get, post, del } from '../api.js';
 import { store, gameInfo } from '../store.js';
-import { html, ic, avatar, sheet, sheetHead, busy, toast, empty, confirmSheet } from '../ui.js';
+import { html, ic, avatar, sheet, sheetHead, busy, toast, empty, confirmSheet, focusOn } from '../ui.js';
 import { hasGameProfile } from '../components.js';
 import { gameIdSheet } from '../gameid.js';
 import { forgetTeams, sizeLabel } from '../teams.js';
 
-export default async function teamsPage(view) {
+export default async function teamsPage(view, { query = {} } = {}) {
+  let focused = false;
   async function draw() {
     let teams;
     try { ({ teams } = await get('/teams/mine')); } catch (e) {
@@ -24,7 +25,7 @@ export default async function teamsPage(view) {
       <button class="btn primary block" id="new-team" style="margin-top:16px">${ic('plus')} Make a team</button>
 
       ${invites.length ? html`<section class="section"><div class="section-head"><h2 class="h2">Invites</h2></div><div class="stack">${invites.map((t) => html`
-        <div class="card highlight"><div class="row between" style="gap:10px"><div style="min-width:0"><div class="h3 ellipsis">${t.name} <span class="badge">${t.tag}</span></div>
+        <div class="card highlight" id="team-${t.id}"><div class="row between" style="gap:10px"><div style="min-width:0"><div class="h3 ellipsis">${t.name} <span class="badge">${t.tag}</span></div>
           <div class="small muted">${t.gameName} · captain ${t.members.find((m) => m.captain)?.username || ''}</div></div></div>
           <div class="grid-2" style="margin-top:12px"><button class="btn secondary" data-decline="${t.id}">Decline</button><button class="btn primary" data-join="${t.id}" data-game="${t.game}">${ic('check')} Join</button></div></div>`)}</div></section>` : ''}
 
@@ -33,6 +34,8 @@ export default async function teamsPage(view) {
           : html`<div class="card flat">${empty('users', 'No team yet', 'Make a team and invite your squad, or join one when a captain invites you.')}</div>`}
       </section></div>`);
 
+    // A notification link (/teams?team=ID) opens on that team.
+    if (query.team && !focused) { focused = true; focusOn(view.querySelector('#team-' + CSS.escape(query.team))); }
     view.querySelector('#new-team').onclick = () => createTeam(draw);
     view.querySelectorAll('[data-join]').forEach((b) => (b.onclick = () => {
       if (!hasGameProfile(b.dataset.game)) return gameIdSheet(b.dataset.game, draw);
@@ -61,7 +64,7 @@ function teamCard(t, uid) {
   const captain = t.captainId === uid;
   const active = t.members.filter((m) => m.status === 'active');
   const sizes = gameInfo(t.game).teamSizes || [];
-  return html`<div class="card">
+  return html`<div class="card" id="team-${t.id}">
     <div class="row between" style="gap:10px"><div style="min-width:0"><div class="h2 ellipsis">${t.name}</div>
       <div class="small muted">${t.gameName} · ${active.length} player${active.length === 1 ? '' : 's'} · plays ${sizes.map(sizeLabel).join(', ')}</div></div>
       <span class="badge brand">${t.tag}</span></div>

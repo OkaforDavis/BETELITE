@@ -375,7 +375,7 @@ func CancelTournament(ctx context.Context, tid, by, reason string) error {
 		if fee > 0 {
 			msg += " Your entry fee has been refunded."
 		}
-		Notify(p, "tournament_cancelled", "Tournament cancelled", msg, "/tournaments", nil)
+		Notify(p, "tournament_cancelled", "Tournament cancelled", msg, "/tournaments/"+tid, nil)
 	}
 	if host != "" && by != host {
 		Notify(host, "tournament_cancelled", "Your cup was cancelled", name+" was cancelled. "+reason+" The prize pool and hosting fee are back in your wallet.", "/wallet", nil)

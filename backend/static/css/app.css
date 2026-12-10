@@ -902,3 +902,7 @@ img { -webkit-user-drag: none; }
 #srv-ip summary { list-style: none; display: flex; align-items: center; gap: 6px; cursor: pointer; }
 #srv-ip summary::-webkit-details-marker { display: none; }
 #srv-ip .h3 { display: flex; align-items: center; gap: 8px; }
+
+/* What a link pointed at glows for a moment. */
+.flash { animation: flash 2.2s var(--ease, ease) 1; }
+@keyframes flash { 0%, 40% { box-shadow: 0 0 0 3px var(--brand), 0 0 24px var(--brand-soft, rgba(0,230,118,.35)); } 100% { box-shadow: 0 0 0 0 transparent; } }

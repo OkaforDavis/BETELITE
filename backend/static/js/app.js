@@ -9,6 +9,8 @@ import { registerSW, syncPushSubscription, setBadge } from './pwa.js';
 import { cookieNotice, needsConsent, consentGate } from './consent.js';
 import { captureInvite, applyPendingInvite, pendingInvite } from './invite.js';
 import { renderLanding } from './landing.js';
+import { rememberNext, restoreNext, deepLink, nextNotice, setNextName } from './next.js';
+import { API_BASE } from './api.js';
 import { sk } from './skeletons.js';
 import { render as rerender } from './router.js';
 import { installPullToRefresh } from './pull.js';
@@ -273,14 +275,30 @@ async function travelPrompt() {
 async function handleDepositReturn() {
   const ref = new URLSearchParams(location.search).get('deposit');
   if (!ref) return;
-  history.replaceState({}, '', '/wallet');
+  // Back to the page the payment started from (a cup, a match...), else the wallet.
+  let back = '/wallet';
+  try { back = sessionStorage.getItem('crestarena.afterPay') || back; sessionStorage.removeItem('crestarena.afterPay'); } catch { /* private mode */ }
   try {
     const { status } = await post('/wallet/deposit/verify', { reference: ref });
+    if (status !== 'paid' && status !== 'pending') back = '/wallet';
+    navigate(back, { replace: true });
     if (status === 'paid') toast('Your payment went through.', 'ok', 'Payment received');
     else if (status === 'pending') toast("We're confirming your payment. Your balance updates automatically.", 'info');
     else toast('The payment was not completed.', 'err');
     refreshProfile();
-  } catch (e) { toast(e.message, 'err'); }
+  } catch (e) { navigate('/wallet', { replace: true }); toast(e.message, 'err'); }
+}
+
+// "Sign in and we'll open this cup for you" (with the cup's name when it's public).
+function showNextNotice(path) {
+  const put = (name) => {
+    setNextName(name);
+    const el = root.querySelector('.next-notice');
+    if (el) el.innerHTML = String(nextNotice(path, name));
+  };
+  const cup = path.match(/^\/tournaments\/([^/?]+)/)?.[1];
+  if (cup) fetch(API_BASE + '/api/public/tournaments').then((r) => r.json())
+    .then(({ tournaments = [] }) => { const t = tournaments.find((x) => x.id === cup); if (t) put(t.name); }).catch(() => {});
 }
 
 // ── Boot ────────────────────────────────────────────────────────────
@@ -291,7 +309,14 @@ async function onUser(user) {
     store.set({ user: null, profile: null, current: null, unread: 0 });
     // Visitors see the front page (what we offer, live cups); invite links and
     // ?signin go straight to the account form.
-    if (pendingInvite() || /[?&]signin/.test(location.search)) renderAuth(root);
+    // A link to a cup, match, player... goes straight to the account form, and
+    // that page opens as soon as they're in.
+    const link = deepLink();
+    if (link) {
+      rememberNext(link);
+      renderAuth(root, pendingInvite() ? 'signup' : 'signin');
+      showNextNotice(link);
+    } else if (pendingInvite() || /[?&]signin\b/.test(location.search)) renderAuth(root);
     else renderLanding(root);
     loadHolidays();
     cookieNotice(true);
@@ -317,6 +342,7 @@ async function onUser(user) {
   drawBanners();
   wireRealtime();
   installPullToRefresh(async () => { await Promise.all([refreshProfile(), refreshCurrent(), refreshUnread()]); await rerender(); });
+  restoreNext(); // a link they opened before signing in
   await startRouter();
   loadHolidays();
   refreshCurrent();

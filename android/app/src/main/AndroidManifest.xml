@@ -42,13 +42,31 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- crestarena.com links open in the app -->
-            <intent-filter android:autoVerify="false">
+            <!-- crestarena.com links open straight in the app (verified by
+                 /.well-known/assetlinks.json). Only app pages: downloads, legal
+                 pages and the API still open in the browser. -->
+            <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="crestarena.com" />
-                <data android:scheme="https" android:host="www.crestarena.com" />
+                <data android:scheme="https" />
+                <data android:host="crestarena.com" />
+                <data android:host="www.crestarena.com" />
+                <data android:path="/" />
+                <data android:pathPrefix="/tournaments" />
+                <data android:pathPrefix="/match" />
+                <data android:pathPrefix="/players" />
+                <data android:pathPrefix="/watch" />
+                <data android:pathPrefix="/join" />
+                <data android:pathPrefix="/clips" />
+                <data android:pathPrefix="/teams" />
+                <data android:pathPrefix="/messages" />
+                <data android:pathPrefix="/wallet" />
+                <data android:pathPrefix="/membership" />
+                <data android:pathPrefix="/support" />
+                <data android:pathPrefix="/profile" />
+                <data android:pathPrefix="/play" />
+                <data android:pathPrefix="/notifications" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>

@@ -206,6 +206,19 @@ func setupStatic(app *fiber.App) {
 		return c.Next()
 	})
 	// The Android app, downloaded straight from crestarena.com (no Play Store).
+	// Android App Links: lets crestarena.com links open straight in the app.
+	// The fingerprint is the public certificate of the release signing key.
+	app.Get("/.well-known/assetlinks.json", func(c *fiber.Ctx) error {
+		c.Set("Cache-Control", "public, max-age=3600")
+		return c.JSON([]fiber.Map{{
+			"relation": []string{"delegate_permission/common.handle_all_urls"},
+			"target": fiber.Map{
+				"namespace":                "android_app",
+				"package_name":             "com.crestarena.app",
+				"sha256_cert_fingerprints": []string{"16:13:68:D9:0F:3F:AB:B3:AE:06:50:94:53:61:AB:AA:C8:0A:D2:74:46:3D:8C:FA:24:5A:97:9E:AB:F9:AD:C9"},
+			},
+		}})
+	})
 	app.Get("/download/android", func(c *fiber.Ctx) error {
 		c.Set("Content-Type", "application/vnd.android.package-archive")
 		c.Set("Content-Disposition", `attachment; filename="CrestArena.apk"`)

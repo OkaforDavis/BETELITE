@@ -3,6 +3,7 @@
 import { API_BASE } from './api.js';
 import { html, ic } from './ui.js';
 import { renderAuth } from './auth.js';
+import { rememberNext, setNextName } from './next.js';
 import { GAMES, ORDER, gameCard, gameArt, gameIcon, trailerSheet, PUBLISHER_NOTE, formatLabel } from './gamebrand.js';
 const naira = (m) => '₦' + Math.round(m / 100).toLocaleString('en-NG');
 const cedi = (m) => '₵' + Math.round(m / 100).toLocaleString('en-GH');
@@ -19,7 +20,7 @@ function prizeLine(t) {
 function cupCard(t) {
   const pct = Math.min(100, Math.round((t.playerCount / Math.max(t.maxPlayers, 1)) * 100));
   const left = t.maxPlayers - t.playerCount;
-  return html`<button class="lp-cup" type="button" data-join>
+  return html`<button class="lp-cup" type="button" data-join data-cup="${t.id}" data-cup-name="${t.name}">
     <div class="lp-cup-top">${t.coverUrl ? html`<img src="${API_BASE}${t.coverUrl}" alt="" loading="lazy" decoding="async">`
       : gameArt(t.game) ? html`<img src="${gameArt(t.game)}" alt="" loading="lazy" decoding="async"><div class="lp-cup-tint"></div>` : html`<div class="lp-cup-fallback">${ic('trophy')}</div>`}
       <span class="lp-chip">${formatLabel(t.game, t.format)}</span>${t.status === 'active' ? html`<span class="lp-chip live">Live</span>` : ''}</div>
@@ -133,7 +134,11 @@ export function renderLanding(root) {
     if (players >= 200) root.querySelector('#lp-count').textContent = `${players.toLocaleString()} players`;
     list.innerHTML = tournaments.length ? String(html`${tournaments.slice(0, 8).map(cupCard)}`)
       : String(html`<div class="lp-empty">${ic('trophy')}<div><b>New cups every week.</b> Create your account to get a notification when the next one opens.</div></div>`);
-    list.querySelectorAll('[data-join]').forEach((b) => b.addEventListener('click', () => toAuth('signup')));
+    // Tapping a cup: after sign-up, that cup opens (not just Home).
+    list.querySelectorAll('[data-join]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.cup) { rememberNext('/tournaments/' + b.dataset.cup); setNextName(b.dataset.cupName); }
+      toAuth('signup');
+    }));
   }).catch(() => {
     const list = root.querySelector('#lp-cup-list');
     if (list) list.innerHTML = String(html`<div class="lp-empty">${ic('trophy')}<div><b>New cups every week.</b> Sign up to see them all.</div></div>`);

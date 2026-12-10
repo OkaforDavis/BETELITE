@@ -209,7 +209,9 @@ export async function openCheckout(d, onPaid) {
       return;
     } catch { /* fall back to the hosted page */ }
   }
-  location.href = d.authorizationUrl; // returns to /?deposit=ref
+  // The provider sends them back to /?deposit=ref; then we return to this page.
+  try { sessionStorage.setItem('crestarena.afterPay', location.pathname); } catch { /* private mode */ }
+  location.href = d.authorizationUrl;
 }
 
 function loadScriptOnce(src) {

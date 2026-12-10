@@ -199,7 +199,7 @@ func SetupAdminRoutes(api fiber.Router) {
 			return fail(c, err)
 		}
 		log.Printf("[ADMIN] %s removed the profile photo of %s", middleware.GetEmail(c), c.Params("id"))
-		services.Notify(c.Params("id"), "photo_removed", "Profile photo removed", "Your profile photo was removed because it broke our rules. You can upload a different one.", "/profile", nil)
+		services.Notify(c.Params("id"), "photo_removed", "Profile photo removed", "Your profile photo was removed because it broke our rules. You can upload a different one.", "/profile?section=photo", nil)
 		return utils.SendSuccess(c, fiber.Map{})
 	})
 
