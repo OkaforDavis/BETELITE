@@ -21,6 +21,16 @@ func SetupSocialRoutes(api fiber.Router) {
 		return utils.SendSuccess(c, fiber.Map{"online": services.OnlineAmong(in.IDs)})
 	})...)
 
+	// A player's public profile (tap any name or photo).
+	api.Get("/players/:id", append(auth, func(c *fiber.Ctx) error {
+		id := c.Params("id")
+		p, err := services.LoadPublicPlayer(c.Context(), id, services.Hub != nil && services.Hub.IsOnline(id))
+		if err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"player": p, "me": id == middleware.GetUID(c)})
+	})...)
+
 	// "X players online now" (Home).
 	api.Get("/online-count", append(auth, func(c *fiber.Ctx) error {
 		return utils.SendSuccess(c, fiber.Map{"count": services.OnlinePlayers()})

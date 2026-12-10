@@ -58,7 +58,7 @@ export default async function clipsPage(view, { query }) {
       <div class="clip-body">
         <div class="row" style="gap:10px;min-width:0">${gameIcon(c.game) ? html`<img class="game-ico" src="${gameIcon(c.game)}" alt="">` : ''}
           <div class="grow" style="min-width:0"><div class="h3 ellipsis">${c.title}</div>
-            <div class="small muted ellipsis">${c.userId === uid ? 'You' : c.username} · ${gameName(c.game)} · ${timeAgo(c.createdAt)}</div></div>
+            <div class="small muted ellipsis">${c.userId === uid ? 'You' : html`<span data-player="${c.userId}" style="color:var(--text)">${c.username}</span>`} · ${gameName(c.game)} · ${timeAgo(c.createdAt)}</div></div>
           ${pub ? html`<button class="clip-like ${c.liked ? 'on' : ''}" data-like="${c.id}" ${c.userId === uid ? 'disabled' : ''} aria-label="Like">${ic('sparkles')}<span>${c.likes}</span></button>` : ''}</div>
         ${mine ? html`<div class="row between" style="margin-top:10px">
           <span class="badge ${c.status === 'approved' ? 'brand' : c.status === 'rejected' ? 'danger' : 'warn'}">${c.status === 'pending' ? 'Waiting for review' : c.status}</span>

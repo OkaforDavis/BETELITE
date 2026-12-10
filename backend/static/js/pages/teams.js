@@ -65,8 +65,8 @@ function teamCard(t, uid) {
     <div class="row between" style="gap:10px"><div style="min-width:0"><div class="h2 ellipsis">${t.name}</div>
       <div class="small muted">${t.gameName} · ${active.length} player${active.length === 1 ? '' : 's'} · plays ${sizes.map(sizeLabel).join(', ')}</div></div>
       <span class="badge brand">${t.tag}</span></div>
-    <div class="list" style="margin-top:12px">${t.members.map((m) => html`<div class="list-row">${avatar(m.username, m.avatarUrl, 'sm')}
-      <div class="grow" style="min-width:0"><div class="ellipsis">${m.userId === uid ? 'You' : m.username}${m.captain ? html` <span class="badge warn">${ic('crown')}Captain</span>` : ''}</div>
+    <div class="list" style="margin-top:12px">${t.members.map((m) => html`<div class="list-row"><span data-player="${m.userId === uid ? '' : m.userId}">${avatar(m.username, m.avatarUrl, 'sm')}</span>
+      <div class="grow" style="min-width:0" data-player="${m.userId === uid ? '' : m.userId}"><div class="ellipsis">${m.userId === uid ? 'You' : m.username}${m.captain ? html` <span class="badge warn">${ic('crown')}Captain</span>` : ''}</div>
         <div class="tiny faint ellipsis">${m.status === 'invited' ? 'Invited, waiting' : m.gamertag || 'No game name yet'}</div></div>
       ${captain && !m.captain ? html`<button class="icon-btn" data-remove="${t.id}|${m.userId}|${m.username}" aria-label="Remove ${m.username}">${ic('x')}</button>` : ''}</div>`)}</div>
     <div class="grid-2" style="margin-top:12px">

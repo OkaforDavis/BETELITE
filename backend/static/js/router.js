@@ -67,6 +67,14 @@ export function startRouter() {
   window.addEventListener('popstate', render);
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a[href]');
+    // Any player's name or photo opens their profile (unless it sits inside a link
+    // or button that does something else).
+    const pl = e.target.closest('[data-player]');
+    if (pl?.dataset.player && (!a || !a.contains(pl)) && !e.target.closest('button, input, select, label, textarea')) {
+      e.preventDefault();
+      navigate('/players/' + encodeURIComponent(pl.dataset.player));
+      return;
+    }
     if (!a || a.target === '_blank' || a.hasAttribute('download') || e.metaKey || e.ctrlKey) return;
     const url = new URL(a.href, location.href);
     if (url.origin !== location.origin || url.pathname.startsWith('/legal/') || url.pathname.startsWith('/api/')) return;

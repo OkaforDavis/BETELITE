@@ -96,7 +96,7 @@ export async function lineupSheet({ game, size, title, sub, confirm = 'Accept' }
 export function lineupsBlock(m, uid) {
   if (!(m.teamSize > 1)) return '';
   const side = (name, list, captain) => html`<div class="lineup-col"><div class="tiny faint ellipsis">${name}</div>
-    ${(list || []).map((p) => html`<div class="row" style="gap:6px;margin-top:6px;min-width:0">${avatar(p.username, p.avatarUrl, 'xs')}
+    ${(list || []).map((p) => html`<div class="row" style="gap:6px;margin-top:6px;min-width:0" data-player="${p.userId === uid ? '' : p.userId}">${avatar(p.username, p.avatarUrl, 'xs')}
       <div style="min-width:0"><div class="small ellipsis">${p.userId === uid ? 'You' : p.username}${p.userId === captain ? ' (C)' : ''}</div><div class="tiny faint ellipsis">${p.gamertag}</div></div></div>`)}</div>`;
   return html`<div class="lineups">${side(m.homeTeam || 'Home', m.homeLineup, m.homeId)}${side(m.awayTeam || 'Away', m.awayLineup, m.awayId)}</div>`;
 }
