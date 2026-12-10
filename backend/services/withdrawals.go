@@ -120,7 +120,7 @@ func AutoApproveWithdrawal(ctx context.Context, id string, amount int64, currenc
 	}
 	if err := ApproveWithdrawal(ctx, id, "auto"); err != nil {
 		log.Printf("[WITHDRAWALS] auto-approve %s: %v", id, err)
-		notifyAdmins(ctx, PermWithdrawals, "Automatic payout failed", fmt.Sprintf("%s is waiting for you. %v", FormatMoney(amount, currency), err), "")
+		NotifyAdminsAt(ctx, PermWithdrawals, "Automatic payout failed", fmt.Sprintf("%s is waiting for you. %v", FormatMoney(amount, currency), err), AdminLink("withdrawals", id, "pending"))
 		return
 	}
 	log.Printf("[WITHDRAWALS] auto-approved %s (%d %s)", id, amount, currency)

@@ -1,6 +1,6 @@
 import { get, post, del, upload, api } from '../api.js';
 import { store, gameName, can } from '../store.js';
-import { html, ic, avatar, money, timeAgo, empty, skeleton, sheet, sheetHead, busy, toast, confirmSheet, statusBadge, scoreLine, copyText } from '../ui.js';
+import { html, ic, avatar, money, timeAgo, empty, skeleton, sheet, sheetHead, busy, toast, confirmSheet, statusBadge, scoreLine, copyText, focusOn } from '../ui.js';
 import { sk } from '../skeletons.js';
 import { gameChips, loadEvidence, evidenceGallery, bindEvidence } from '../components.js';
 import { adminSponsors } from '../sponsors.js';
@@ -19,6 +19,13 @@ export default async function admin(view, { query }) {
   }
   const tabs = TABS.filter(([, , perm]) => !perm || can(perm));
   let tab = tabs.some(([k]) => k === query.tab) ? query.tab : 'overview';
+  // Alerts open the exact thing: /admin?tab=clips&status=pending&item=<clip id>.
+  let jump = query.item || '';
+  if (query.status) {
+    if (tab === 'withdrawals' && WD_TABS.some(([k]) => k === query.status)) wdStatus = query.status;
+    if (tab === 'clips' && ['pending', 'approved'].includes(query.status)) clipStatus = query.status;
+    if (tab === 'support' && ['open', 'answered', 'closed'].includes(query.status)) supportStatus = query.status;
+  }
   view.innerHTML = String(html`<div class="page">
     <div class="h1">Admin</div>
     ${can('admins') ? '' : html`<p class="small muted row" style="margin-top:4px;gap:6px;align-items:flex-start">${ic('shield')}<span>Your access: ${tabs.slice(1).map(([, l]) => l).join(', ')}. Ask the owner for more.</span></p>`}
@@ -34,6 +41,13 @@ export default async function admin(view, { query }) {
     body.innerHTML = String(sk.adminRows());
     try { await ({ overview, review, withdrawals, tournaments, sponsors: adminSponsors, support, money: moneyTab, users, ocr, admins: adminsTab, online: onlineTab, switches: switchesTab, clips: clipsTab })[tab](body, draw); }
     catch (e) { body.innerHTML = String(empty('alert', 'Could not load', e.message)); }
+    if (jump) {
+      const el = body.querySelector(`[data-item="${CSS.escape(jump)}"]`) || body.querySelector('#' + CSS.escape(jump));
+      jump = '';
+      if (el) focusOn(el);
+      else toast('That one is no longer in this list. It may already have been handled.', 'info');
+    }
+    view.querySelector(`[data-tab="${tab}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }
   await draw();
 }
@@ -41,10 +55,10 @@ export default async function admin(view, { query }) {
 async function overview(body) {
   const { stats: s } = await get('/admin/stats');
   body.innerHTML = String(html`<div class="grid-2">
-    <div class="stat"><div class="v num">${s.users}</div><div class="k">Players</div></div>
+    <a class="stat" href="${can('users') ? '/admin?tab=users' : '#'}" style="color:inherit"><div class="v num">${s.users}</div><div class="k">Players</div></a>
     <div class="stat"><div class="v num">${s.activeMatches}</div><div class="k">Active matches</div></div>
-    <div class="stat"><div class="v num ${s.needsReview ? 'danger-text' : ''}">${s.needsReview}</div><div class="k">Need review</div></div>
-    <div class="stat"><div class="v num ${s.pendingWithdrawals ? 'danger-text' : ''}">${s.pendingWithdrawals}</div><div class="k">Withdrawals pending</div></div>
+    <a class="stat" href="${can('disputes') ? '/admin?tab=review' : '#'}" style="color:inherit"><div class="v num ${s.needsReview ? 'danger-text' : ''}">${s.needsReview}</div><div class="k">Need review</div></a>
+    <a class="stat" href="${can('withdrawals') ? '/admin?tab=withdrawals&status=pending' : '#'}" style="color:inherit"><div class="v num ${s.pendingWithdrawals ? 'danger-text' : ''}">${s.pendingWithdrawals}</div><div class="k">Withdrawals pending</div></a>
     ${s.walletTotal != null ? html`<div class="stat"><div class="v num">${money(s.walletTotal)}</div><div class="k">Wallet balances</div></div>
     <div class="stat"><div class="v num">${money(s.inEscrow)}</div><div class="k">In escrow</div></div>
     <div class="stat"><div class="v num brand-text">${money(s.feesToday)}</div><div class="k">1v1 fees, 24h</div></div>` : ''}
@@ -54,7 +68,7 @@ async function overview(body) {
 async function review(body, redraw) {
   const { matches } = await get('/admin/matches/review');
   if (!matches.length) { body.innerHTML = String(html`<div class="card flat">${empty('shield', 'Nothing to review', 'Disputed and overdue matches appear here.')}</div>`); return; }
-  body.innerHTML = String(html`<div class="stack">${matches.map((m) => html`<div class="card">
+  body.innerHTML = String(html`<div class="stack">${matches.map((m) => html`<div class="card" data-item="${m.id}">
     <div class="row between"><span class="eyebrow">${m.kind === 'p2p' ? '1v1 · ' + money(m.stake, m.currency) : m.tournamentName + ' · R' + m.round} · ${gameName(m.game)}</span>${statusBadge(m.status)}</div>
     <div class="versus" style="margin:14px 0">
       <div class="side"><div class="name">${m.homeName}</div><div class="tag">${m.homeTag}</div></div>
@@ -240,7 +254,7 @@ async function withdrawals(body, redraw) {
       <b class="num ${b.balance != null && b.balance < (bal.waiting?.[cur] || 0) ? 'danger-text' : ''}">${b.balance != null ? money(b.balance, cur) : '—'}</b><span class="tiny faint" style="margin-left:8px">waiting ${money(bal.waiting?.[cur] || 0, cur)}</span></div>`)}</div>
     <p class="tiny faint" style="margin-top:8px">Automatic payouts: ${['NGN', 'GHS'].map((c) => `${c} up to ${bal.autoPayoutLimit?.[c] ? money(bal.autoPayoutLimit[c], c) : 'off'}`).join(' · ')} (AUTO_PAYOUT_LIMIT_NGN / _GHS in Render). The balance goes down when payouts leave and up when deposits arrive. If it is below "waiting", top up on the provider dashboard.</p></div>` : '';
   if (wdStatus !== 'pending') {
-    body.innerHTML = String(html`${seg}${balances}${list.length ? html`<div class="stack">${list.map((w) => html`<div class="card">
+    body.innerHTML = String(html`${seg}${balances}${list.length ? html`<div class="stack">${list.map((w) => html`<div class="card" data-item="${w.id}">
       <div class="row between"><div class="h2 num">${money(w.payout ?? w.amount, w.currency)}</div><span class="small faint">${timeAgo(w.createdAt)}</span></div>
       <div class="small" style="margin-top:8px"><b>${w.accountName}</b> · ${w.bankName} · ${w.accountNumber}</div>
       <div class="small muted">${w.username} (${w.email})</div>
@@ -278,7 +292,7 @@ async function withdrawals(body, redraw) {
   }
 
   if (!list.length) { body.innerHTML = String(html`${seg}${balances}<div class="card flat">${empty('bank', 'No pending withdrawals', 'New requests appear here for approval.')}</div>`); bindSeg(); return; }
-  body.innerHTML = String(html`${seg}${balances}<div class="stack">${list.map((w) => html`<div class="card">
+  body.innerHTML = String(html`${seg}${balances}<div class="stack">${list.map((w) => html`<div class="card" data-item="${w.id}">
     <div class="row between"><div><div class="h2 num">${money(w.payout ?? w.amount, w.currency)}</div>${w.fee ? html`<div class="tiny faint">${money(w.amount, w.currency)} minus ${money(w.fee, w.currency)} transfer fee</div>` : ""}</div><span class="small faint">${timeAgo(w.createdAt)}</span></div>
     <div class="small" style="margin-top:8px"><b>${w.accountName}</b> · ${w.bankName} · ${w.accountNumber}</div>
     <div class="small muted">${w.username} (${w.email})</div>
@@ -334,7 +348,7 @@ function bindManual(body, list, redraw) {
 async function tournaments(body, redraw) {
   const { tournaments: list } = await get('/tournaments');
   body.innerHTML = String(html`<button class="btn primary block" id="new">${ic('plus')} Create tournament</button>
-    <div class="list" style="margin-top:16px">${list.length ? list.map((t) => html`<div class="list-row">
+    <div class="list" style="margin-top:16px">${list.length ? list.map((t) => html`<div class="list-row" data-item="${t.id}">
       <div class="grow"><div class="h3">${t.name}</div><div class="small muted">${t.hostId ? `hosted by ${t.hostName} (pool ${money(t.hostPool, t.currency)}, fee ${money(t.hostFee, t.currency)}) · ` : ''}${t.format} · ${t.gameName} · ${t.playerCount}/${t.maxPlayers} · ${t.entryFee ? money(t.entryFee, t.currency) : t.fixedPrizes ? '1st ' + money(t.fixedPrizes.GHS?.[0] ?? t.fixedPrizes.NGN?.[0] ?? 0, t.fixedPrizes.GHS ? 'GHS' : 'NGN') : 'free'} · ${t.status}</div></div>
       <div class="row" style="gap:6px;flex:none">${['open', 'active'].includes(t.status) ? html`<button class="btn secondary sm" data-manage="${t.id}">Manage</button>` : ''}
       ${t.status === 'open' ? html`<button class="btn danger sm" data-cancel="${t.id}">Cancel</button>` : html`<a class="btn secondary sm" href="/tournaments/${t.id}">View</a>`}</div></div>`) : html`<div class="list-row muted">No tournaments yet</div>`}</div>`);
@@ -535,12 +549,14 @@ async function ocr(body) {
 }
 
 // Complaints from players: read, reply, close.
+let supportStatus = 'open';
 async function support(body, redraw) {
-  let status = 'open';
+  let status = supportStatus;
+  supportStatus = 'open';
   const draw = async () => {
     const { tickets, categories } = await get('/admin/support?status=' + status);
     body.innerHTML = String(html`<div class="seg" role="tablist">${[['open', 'Open'], ['answered', 'Answered'], ['closed', 'Closed']].map(([k, l]) => html`<button data-st="${k}" class="${k === status ? 'active' : ''}">${l}</button>`)}</div>
-      <div class="stack" style="margin-top:14px">${tickets.length ? tickets.map((t) => html`<div class="card">
+      <div class="stack" style="margin-top:14px">${tickets.length ? tickets.map((t) => html`<div class="card" data-item="${t.id}">
         <div class="row between"><span class="badge">${categories[t.category] || t.category}</span><span class="small faint">${timeAgo(t.createdAt)}</span></div>
         <div class="h3" style="margin-top:10px">${t.subject}</div>
         <div class="small muted">${t.username} · ${t.email}${t.refId ? ' · ref ' + t.refId : ''}</div>
@@ -807,7 +823,7 @@ async function clipsTab(body, redraw) {
   const { clips, reward } = await get('/admin/clips?status=' + clipStatus);
   body.innerHTML = String(html`<div class="chips" style="margin-bottom:12px">${[['pending', 'Waiting'], ['approved', 'In the feed']].map(([k, l]) => html`<button class="chip ${k === clipStatus ? 'active' : ''}" data-cs="${k}">${l}</button>`)}</div>
     <p class="small muted" style="margin-bottom:12px">Reward pays ${money(reward.NGN, 'NGN')} / ${money(reward.GHS, 'GHS')} (max 3 per player a week). The most-liked clip each week is paid automatically on Monday.</p>
-    ${clips.length ? html`<div class="stack">${clips.map((c) => html`<div class="card">
+    ${clips.length ? html`<div class="stack">${clips.map((c) => html`<div class="card" data-item="${c.id}">
       <div class="clip-media" data-aplay="${c.id}">${c.hasPoster ? html`<img data-apost="${c.id}" alt="">` : html`<img class="clip-gameart" src="/games/${c.game}.webp" alt="">`}<span class="clip-play">${ic('chevronRight')}</span><span class="clip-len">0:${String(c.seconds).padStart(2, '0')}</span></div>
       <div class="h3" style="margin-top:10px">${c.title}</div>
       <div class="small muted"><a href="/admin/users/${c.userId}">${c.username}</a> · ${gameName(c.game)} · ${timeAgo(c.createdAt)} · ${c.likes} likes${c.rewarded ? ` · rewarded ${money(c.rewarded, c.currency)}` : ''}</div>

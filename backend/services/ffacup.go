@@ -411,7 +411,7 @@ func pickRoomHost(ctx context.Context, tid string) {
 		skipped = nil
 		tx.QueryRow(ctx, `SELECT p.user_id FROM tournament_players p JOIN users u ON u.id = p.user_id
 			WHERE p.tournament_id = $1 AND p.user_id <> $2 ORDER BY u.last_seen_at DESC NULLS LAST, random() LIMIT 1`, tid, missed).Scan(&next)
-		notifyAdmins(ctx, PermCups, c.name+": nobody has posted the room", "Every player has been asked to host and the room still isn't posted. You can post it yourself in Admin, or message the players.", "")
+		NotifyAdminsAt(ctx, PermCups, c.name+": nobody has posted the room", "Every player has been asked to host and the room still isn't posted. You can post it yourself in Admin, or message the players.", "/tournaments/"+tid)
 	}
 	if next == "" {
 		return
@@ -556,7 +556,7 @@ func ffaConsensus(ctx context.Context, tx pgx.Tx, tid string, c *ffaCup, players
 		}
 		if newDispute {
 			url, meta := "/tournaments/"+tid, map[string]any{"tournamentId": tid}
-			notifyAdmins(ctx, PermCups, c.name+": results don't match", "Players reported different results. Open the cup, compare their scoreboards and enter the final result.", "")
+			NotifyAdminsAt(ctx, PermCups, c.name+": results don't match", "Players reported different results. Open the cup, compare their scoreboards and enter the final result.", url)
 			if c.host != "" {
 				Notify(c.host, "admin_review", c.name+": results don't match", "Players reported different results. Compare their scoreboards and enter the final result.", url, meta)
 			}

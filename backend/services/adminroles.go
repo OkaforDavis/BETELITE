@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -215,8 +216,36 @@ func CheckWithdrawalLimit(ctx context.Context, id string) error {
 	return nil
 }
 
-// notifyAdmins alerts every admin who has the given power.
+// adminTabFor is the Admin tab each power's alerts open on.
+var adminTabFor = map[string]string{
+	PermDisputes: "review", PermWithdrawals: "withdrawals", PermSupport: "support", PermUsers: "users",
+	PermMoney: "money", PermClips: "clips", PermCups: "tournaments",
+}
+
+// AdminLink is where an admin alert opens: the right Admin tab, the right
+// filter (e.g. withdrawals "processing") and the exact item, which is
+// scrolled to and highlighted.
+func AdminLink(tab, item, status string) string {
+	u := "/admin?tab=" + url.QueryEscape(tab)
+	if status != "" {
+		u += "&status=" + url.QueryEscape(status)
+	}
+	if item != "" {
+		u += "&item=" + url.QueryEscape(item)
+	}
+	return u
+}
+
+// notifyAdmins alerts the admins with this power about a match to review.
 func notifyAdmins(ctx context.Context, perm, title, message, matchID string) {
+	link := AdminLink("review", matchID, "")
+	if perm != PermDisputes {
+		link = AdminLink(adminTabFor[perm], "", "")
+	}
+	notifyAdminsAt(ctx, perm, title, message, link, map[string]any{"matchId": matchID})
+}
+
+func notifyAdminsAt(ctx context.Context, perm, title, message, link string, meta map[string]any) {
 	if db.Pool == nil {
 		return
 	}
@@ -233,11 +262,17 @@ func notifyAdmins(ctx context.Context, perm, title, message, matchID string) {
 	}
 	rows.Close()
 	for _, id := range ids {
-		Notify(id, "admin_review", title, message, "/admin?tab=review", map[string]any{"matchId": matchID})
+		Notify(id, "admin_review", title, message, link, meta)
 	}
 }
 
-// NotifyAdmins sends a notification to every admin with the given power.
+// NotifyAdmins sends a notification to every admin with the given power; it
+// opens that power's Admin tab.
 func NotifyAdmins(ctx context.Context, perm, title, message string) {
-	notifyAdmins(ctx, perm, title, message, "")
+	notifyAdminsAt(ctx, perm, title, message, AdminLink(adminTabFor[perm], "", ""), nil)
+}
+
+// NotifyAdminsAt is NotifyAdmins that opens a specific page (see AdminLink).
+func NotifyAdminsAt(ctx context.Context, perm, title, message, link string) {
+	notifyAdminsAt(ctx, perm, title, message, link, nil)
 }

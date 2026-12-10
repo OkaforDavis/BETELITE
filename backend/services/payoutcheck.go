@@ -82,7 +82,7 @@ func SettleWithdrawal(ctx context.Context, id, outcome, providerStatus, message,
 			return err
 		}
 		Notify(uid, "withdrawal", "Withdrawal sent", FormatMoney(amount, cur)+" has been sent to your account.", "/wallet", nil)
-		alertPayoutAdmins(ctx, "Payout confirmed ✓", fmt.Sprintf("%s to %s (%s) arrived. Confirmed by the payment provider.", FormatMoney(amount, cur), name, bank))
+		alertPayoutAdmins(ctx, "Payout confirmed ✓", fmt.Sprintf("%s to %s (%s) arrived. Confirmed by the payment provider.", FormatMoney(amount, cur), name, bank), AdminLink("withdrawals", id, "paid"))
 	case "failed", "reversed":
 		var status string
 		var amount int64
@@ -108,7 +108,7 @@ func SettleWithdrawal(ctx context.Context, id, outcome, providerStatus, message,
 			id, providerStatus, message, via)
 		if status == "processing" || (outcome == "reversed" && status == "paid") {
 			alertPayoutAdmins(ctx, "Payout failed, money returned", fmt.Sprintf("%s to %s did not go through (%s). The player has the money back in their wallet.",
-				FormatMoney(amount, cur), name, firstNonEmpty(message, providerStatus)))
+				FormatMoney(amount, cur), name, firstNonEmpty(message, providerStatus)), AdminLink("withdrawals", id, map[bool]string{true: "reversed", false: "failed"}[outcome == "reversed"]))
 		}
 	}
 	return nil
@@ -263,7 +263,7 @@ func checkSendingWithdrawals(ctx context.Context) {
 		if r.Status == "processing" && time.Since(it.at) > 24*time.Hour {
 			if _, seen := slowAlerted.LoadOrStore(it.id, true); !seen {
 				alertPayoutAdmins(ctx, "Payout still not confirmed", fmt.Sprintf("Withdrawal %s has been sending for over a day (provider says %s). Check it in Admin → Withdrawals → Sending.",
-					it.id, firstNonEmpty(r.ProviderStatus, "nothing yet")))
+					it.id, firstNonEmpty(r.ProviderStatus, "nothing yet")), AdminLink("withdrawals", it.id, "processing"))
 			}
 		}
 	}

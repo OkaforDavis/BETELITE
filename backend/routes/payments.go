@@ -261,8 +261,8 @@ func SetupPaymentRoutes(api fiber.Router) {
 			// Small withdrawals go out by themselves; admins hear only if it fails.
 			services.Background(func() { services.AutoApproveWithdrawal(context.Background(), id, total, currency) })
 		} else {
-			services.NotifyAdmins(ctx, services.PermWithdrawals, "Withdrawal request", fmt.Sprintf("Send %s to %s (%s). Waiting for approval.",
-				services.FormatMoney(total-fee, currency), req.AccountName, req.BankName))
+			services.NotifyAdminsAt(ctx, services.PermWithdrawals, "Withdrawal request", fmt.Sprintf("Send %s to %s (%s). Waiting for approval.",
+				services.FormatMoney(total-fee, currency), req.AccountName, req.BankName), services.AdminLink("withdrawals", id, "pending"))
 		}
 		return utils.SendSuccess(c, fiber.Map{"withdrawalId": id, "fee": fee, "feeWaived": waived, "payout": total - fee, "total": total})
 	})

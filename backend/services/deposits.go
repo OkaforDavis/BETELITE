@@ -75,7 +75,7 @@ func creditDeposit(ctx context.Context, reference string, known *PaystackTxn) (s
 		// Paid with a test key: no real money moved. Never credit it.
 		db.Pool.Exec(ctx, "UPDATE deposits SET status = 'failed', gateway_status = 'test_mode' WHERE reference = $1 AND status = 'pending'", reference)
 		log.Printf("[PAYMENTS] deposit %s refused: Paystack test payment", reference)
-		NotifyAdmins(ctx, PermMoney, "Test payment refused", "Deposit "+reference+" was paid in Paystack TEST mode, so it was not credited. Put the LIVE Paystack key in Render.")
+		NotifyAdminsAt(ctx, PermMoney, "Test payment refused", "Deposit "+reference+" was paid in Paystack TEST mode, so it was not credited. Put the LIVE Paystack key in Render.", AdminLink("withdrawals", "tp-card", ""))
 		return "", &UserError{Status: 402, Msg: "This payment was made in test mode, so no real money was paid. Please try again."}
 	}
 	switch txn.Status {
@@ -88,7 +88,7 @@ func creditDeposit(ctx context.Context, reference string, known *PaystackTxn) (s
 	}
 	if txn.Currency != payCurrency || txn.Amount < charged {
 		log.Printf("[PAYMENTS] deposit %s mismatch: paid %d %s, expected %d %s", reference, txn.Amount, txn.Currency, charged, payCurrency)
-		NotifyAdmins(ctx, PermMoney, "Deposit needs review", "Deposit "+reference+" was paid with a different amount or currency.")
+		NotifyAdminsAt(ctx, PermMoney, "Deposit needs review", "Deposit "+reference+" was paid with a different amount or currency.", "/admin/users/"+uid)
 		return "", &UserError{Status: 409, Msg: "Payment amount mismatch. Please contact support."}
 	}
 

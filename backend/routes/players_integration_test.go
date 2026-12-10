@@ -69,7 +69,7 @@ func TestPublicPlayerProfile(t *testing.T) {
 	}
 	db.Pool.Exec(ctx, "UPDATE users SET username = $2, balance = 777700 WHERE id = $1", uid("ann"), "Ann"+p)
 	db.Pool.Exec(ctx, "UPDATE users SET username = $2 WHERE id = $1", uid("ben"), "Ben"+p)
-	db.Pool.Exec(ctx, `INSERT INTO game_profiles (user_id, game, gamertag, ingame_id) VALUES ($1, 'codm', 'AnnTag', '987654321') ON CONFLICT DO NOTHING`, uid("ann"))
+	db.Pool.Exec(ctx, `INSERT INTO game_profiles (user_id, game, gamertag, ingame_id) VALUES ($1, 'codm', $2, '987654321') ON CONFLICT DO NOTHING`, uid("ann"), "AnnTag"+p)
 
 	code, raw, out := call("ben", "/api/players/"+uid("ann"))
 	if code != 200 {
@@ -84,7 +84,7 @@ func TestPublicPlayerProfile(t *testing.T) {
 			t.Fatalf("profile leaks %q: %s", secret, raw)
 		}
 	}
-	if !strings.Contains(raw, "AnnTag") {
+	if !strings.Contains(raw, "AnnTag"+p) {
 		t.Fatalf("gamertag missing: %s", raw)
 	}
 	if _, _, out := call("ann", "/api/players/"+uid("ann")); out["me"] != true {
