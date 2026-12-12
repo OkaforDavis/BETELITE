@@ -202,6 +202,8 @@ func setupStatic(app *fiber.App) {
 	app.Use(func(c *fiber.Ctx) error {
 		if p := c.Path(); strings.HasPrefix(p, "/js/") || strings.HasPrefix(p, "/css/") || strings.HasPrefix(p, "/legal/") || p == "/manifest.json" {
 			c.Set("Cache-Control", "no-cache")
+		} else if strings.HasPrefix(p, "/vendor/") { // versioned file names: keep for a year
+			c.Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		return c.Next()
 	})

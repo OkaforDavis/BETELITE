@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "1.4.0",
+  "versionCode": 7,
+  "versionName": "1.4.1",
   "sizeMB": 13.2,
-  "notes": "Links open straight in the app: cups, matches, players, streams and more. Tap any player to see their profile."
+  "notes": "Streaming fixes: smoother, lighter video (720p) so it doesn't lag while you play. Swiping CrestArena away or tapping Stop now fully stops the stream and Android's screen-recording icon."
 }

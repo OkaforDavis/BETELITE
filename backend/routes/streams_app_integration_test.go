@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 
@@ -40,6 +43,33 @@ func TestAppScreenStream(t *testing.T) {
 	uid := func(u string) string { return "dev-" + p + u }
 	config.Cfg.AdminEmail = uid("host") + "@example.com" // the owner may go live without a plan
 	config.Cfg.LiveKitAPIKey, config.Cfg.LiveKitAPISecret = "key", "secret-secret-secret-secret-secret"
+	// A stand-in LiveKit that records which rooms were closed.
+	var lkMu sync.Mutex
+	closed := map[string]bool{}
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Room string }
+		json.NewDecoder(r.Body).Decode(&body)
+		if strings.HasSuffix(r.URL.Path, "/DeleteRoom") && strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			lkMu.Lock()
+			closed[body.Room] = true
+			lkMu.Unlock()
+		}
+		w.Write([]byte("{}"))
+	}))
+	defer fake.Close()
+	config.Cfg.LiveKitURL = strings.Replace(fake.URL, "http://", "ws://", 1)
+	wasClosed := func(room string) bool {
+		for i := 0; i < 50; i++ {
+			lkMu.Lock()
+			ok := closed[room]
+			lkMu.Unlock()
+			if ok {
+				return true
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		return false
+	}
 	app := fiber.New()
 	api := app.Group("/api")
 	SetupMembershipRoutes(api)
@@ -110,5 +140,29 @@ func TestAppScreenStream(t *testing.T) {
 				t.Fatalf("stream still listed: %v", out)
 			}
 		}
+	}
+	// Ending the stream closes its LiveKit room, which cuts off viewers and
+	// makes the phone app stop recording the screen.
+	if !wasClosed(id) {
+		t.Fatal("room not closed after end-app")
+	}
+
+	// Going live again replaces the old stream and closes its room; the host's
+	// End button (DELETE) closes the new one.
+	_, out = call("host", "POST", "/api/streams", map[string]string{"title": "One"})
+	first := field(out, "stream").(map[string]any)["id"].(string)
+	_, out = call("host", "POST", "/api/streams", map[string]string{"title": "Two"})
+	second := field(out, "stream").(map[string]any)["id"].(string)
+	if !wasClosed(first) {
+		t.Fatal("replaced stream's room not closed")
+	}
+	if code, out := call("viewer", "DELETE", "/api/streams/"+second, nil); code != 404 {
+		t.Fatalf("viewer ended someone else's stream: %d %v", code, out)
+	}
+	if code, out := call("host", "DELETE", "/api/streams/"+second, nil); code != 200 {
+		t.Fatalf("end: %d %v", code, out)
+	}
+	if !wasClosed(second) {
+		t.Fatal("room not closed after End")
 	}
 }

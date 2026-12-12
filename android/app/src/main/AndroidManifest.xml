@@ -79,6 +79,12 @@
             android:name=".LiveStopReceiver"
             android:exported="false" />
 
+        <!-- Ends the stream when CrestArena is swiped away from recent apps -->
+        <service
+            android:name=".LiveGuardService"
+            android:exported="false"
+            android:stopWithTask="false" />
+
         <!-- Face camera bubble while you play (Go live → Both) -->
         <service
             android:name=".CamService"
