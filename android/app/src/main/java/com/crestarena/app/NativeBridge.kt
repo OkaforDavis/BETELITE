@@ -55,6 +55,7 @@ class NativeBridge(private val a: MainActivity) {
         put("deviceKey", Prefs.deviceKey(a) ?: "")
         put("brand", Build.MANUFACTURER)
         put("screenStream", Build.VERSION.SDK_INT >= 23) // can stream the screen (Go live → Screen)
+        put("streamHealth", true) // app 1.4.2+: LiveStream health numbers
         put("faceCam", true) // Screen + face camera (app 1.3+)
         put("live", LiveStream.streamId ?: "")
     }.toString()
@@ -203,6 +204,10 @@ class NativeBridge(private val a: MainActivity) {
 
     @JavascriptInterface
     fun setStreamCamera(on: Boolean) = ui.execute { LiveStream.setCamera(a, on) }
+
+    /** How the live screen stream is doing (see LiveStream.watchHealth); "{}" when not live. */
+    @JavascriptInterface
+    fun streamHealth(): String = LiveStream.health
 
     @JavascriptInterface
     fun stopScreenStream() = ui.execute { LiveStream.stop(a, notifyServer = true) }

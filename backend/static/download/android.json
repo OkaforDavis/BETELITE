@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "1.4.1",
+  "versionCode": 8,
+  "versionName": "1.4.2",
   "sizeMB": 13.2,
-  "notes": "Streaming fixes: smoother, lighter video (720p) so it doesn't lag while you play. Swiping CrestArena away or tapping Stop now fully stops the stream and Android's screen-recording icon."
+  "notes": "Streaming: keeps going when you open your game or other apps (until you tap Stop). Picture adjusts to your phone's heat and internet every few seconds, uses your phone's video chip, and shows stream health."
 }

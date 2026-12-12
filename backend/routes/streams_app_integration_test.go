@@ -126,6 +126,14 @@ func TestAppScreenStream(t *testing.T) {
 		t.Fatalf("app key changed: %v", again)
 	}
 
+	// Health reports need the stream's key.
+	if code, _ := call("", "POST", "/api/streams/"+id+"/health", map[string]any{"key": "nope", "health": map[string]any{"fps": 30}}); code != 404 {
+		t.Fatalf("health with wrong key: %d", code)
+	}
+	if code, out := call("", "POST", "/api/streams/"+id+"/health", map[string]any{"key": key, "health": map[string]any{"fps": 30, "level": "good"}, "model": "Tecno X", "android": 34}); code != 200 {
+		t.Fatalf("health: %d %v", code, out)
+	}
+
 	// Wrong key: the stream stays. Right key (no sign-in): it ends.
 	if _, out := call("", "POST", "/api/streams/"+id+"/end-app", map[string]string{"key": "nope"}); field(out, "ended") != false {
 		t.Fatalf("wrong key ended it: %v", out)

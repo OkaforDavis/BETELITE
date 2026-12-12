@@ -6,7 +6,7 @@ import { gameChips } from '../components.js';
 import { navigate } from '../router.js';
 import * as rt from '../realtime.js';
 import { tipButton, bindTipButtons } from '../tips.js';
-import { inApp, isAndroid, appLiveStream, appCanStreamScreen, appCanFaceCam, appStartScreenStream, appStopScreenStream, appSetStreamCamera, appCanOpenDnd, appOpenDnd } from '../native.js';
+import { inApp, isAndroid, appLiveStream, appCanStreamScreen, appCanFaceCam, appStartScreenStream, appStopScreenStream, appSetStreamCamera, appCanOpenDnd, appOpenDnd, appBatteryOk, appRequestBattery, appStreamHealth } from '../native.js';
 
 // Served from crestarena.com (cached for a year) instead of a CDN that
 // looked up the newest version on every visit.
@@ -17,7 +17,7 @@ const canShareScreen = browserScreen || appScreen;
 const canBoth = browserScreen || appCanFaceCam(); // screen + face camera bubble
 const SRC_HINT = {
   camera: '',
-  screen: appScreen ? 'After you tap Start, Android asks to record your <b>entire screen</b>. Tap <b>Start now</b>, then open your game. Tip: turn on Do Not Disturb so message pop-ups from other apps don’t show on stream.' : '',
+  screen: appScreen ? 'After you tap Start, Android asks to record your <b>entire screen</b>. Tap <b>Start now</b>, then open your game. It keeps streaming until you tap <b>Stop</b>. Tip: turn on Do Not Disturb so message pop-ups from other apps don’t show on stream.' : '',
   both: appScreen ? 'Your game full screen, with your face in a small bubble. Allow the camera and screen recording, then open your game. Tip: turn on Do Not Disturb so message pop-ups don’t show on stream.' : 'Your screen, with your face in a small bubble in the corner.',
 };
 const screenHint = () => canShareScreen ? '' : inApp
@@ -117,6 +117,9 @@ async function room(view, id) {
   let appMode = false;
   let over = false;
   const wrap = view.querySelector('.video-wrap');
+  // No holiday decorations or hunt items over the video (and no animations
+  // competing with the video for the phone's processor).
+  document.documentElement.classList.add('watching');
 
   // The stream is over (the host ended it, their phone stopped sending, or an
   // admin closed it): stop the player and say so, instead of a frozen picture.
@@ -219,7 +222,11 @@ async function room(view, id) {
           await lp.setScreenShareEnabled(true, { audio: true, resolution: { width: 1920, height: 1080, frameRate: 30 } },
             { screenShareEncoding: { maxBitrate: 2_500_000, maxFramerate: 30 }, screenShareSimulcastLayers: [new L.VideoPreset(640, 360, 500_000, 30)] });
         }
-        if (source !== 'screen') await lp.setCameraEnabled(true, source === 'both' ? { resolution: { width: 640, height: 480, frameRate: 24 } } : undefined)
+        // On phones the browser encodes the camera itself: 540p at 24 fps keeps it cool.
+        const phone = /android|iphone|ipad/i.test(navigator.userAgent);
+        const camRes = source === 'both' ? { width: 640, height: 480, frameRate: 24 } : phone ? { width: 960, height: 540, frameRate: 24 } : undefined;
+        if (source !== 'screen') await lp.setCameraEnabled(true, camRes ? { resolution: camRes } : undefined,
+          phone ? { videoEncoding: { maxBitrate: 1_000_000, maxFramerate: 24 }, simulcast: false } : undefined)
           .catch((e) => { if (source === 'camera') throw e; toast("Couldn't use your camera. Streaming your screen only.", 'info'); });
         await lp.setMicrophoneEnabled(true);
         tracks.screen = lp.getTrackPublication(L.Track.Source.ScreenShare)?.track || null;
@@ -261,6 +268,7 @@ async function room(view, id) {
   // instead of staying "live" with nothing in it. The app's screen stream keeps
   // going (you leave to play your game); End it here or from the notification.
   function cleanup() {
+    document.documentElement.classList.remove('watching');
     off(); offDenied(); offEnd(); offApp?.(); rt.leaveRoom(roomName);
     if (isHost && !appMode && !over && lk) { stopHostingQuietly(); return; }
     lk?.disconnect(true);
@@ -277,6 +285,7 @@ async function room(view, id) {
 // itself (it keeps going while you play); this page shows the status, the End
 // button and the chat. Returns a cleanup function.
 async function appHost(view, id, s, camera) {
+  let healthTimer = 0;
   const wrap = view.querySelector('.video-wrap');
   const end = view.querySelector('#end');
   const panel = (icon, title, text, retry) => {
@@ -293,8 +302,30 @@ async function appHost(view, id, s, camera) {
       const { token, url, appKey } = await post(`/streams/${id}/token`, { device: 'app' });
       const r = await appStartScreenStream({ url, token, streamId: id, appKey, title: s?.title, camera });
       const cam = camera && r?.camera;
-      panel('radio', "You're live", (cam ? 'Your screen and face are streaming.' : 'Your screen is streaming.') + ' Open your game now. Viewers see everything on your screen, including message pop-ups, so turn on Do Not Disturb. CrestArena alerts stay silent while you’re live.');
+      panel('radio', "You're live", (cam ? 'Your screen and face are streaming.' : 'Your screen is streaming.') + ' Open your game now. It keeps streaming while you use other apps, until you tap Stop in the notification or End here. Viewers see everything on your screen, including message pop-ups, so turn on Do Not Disturb.');
       const box = wrap.querySelector('.app-live');
+      // Phones that close background apps (Tecno, Infinix, itel and others)
+      // would close the stream too: ask Android to leave CrestArena running.
+      if (!appBatteryOk()) {
+        appRequestBattery();
+        const k = Object.assign(document.createElement('button'), { className: 'btn primary sm', textContent: 'Keep CrestArena running in the background' });
+        k.onclick = () => { appRequestBattery(); };
+        box.append(k);
+        const fix = () => { if (appBatteryOk()) { k.remove(); document.removeEventListener('crest-app-resume', fix); } };
+        document.addEventListener('crest-app-resume', fix);
+      }
+      const hb = Object.assign(document.createElement('div'), { className: 'stream-health small' });
+      box.append(hb);
+      const showHealth = () => {
+        const h = appStreamHealth();
+        if (!h.level) { hb.textContent = ''; return; }
+        const say = { good: 'Stream health: good', hot: 'Your phone is hot, so the picture is lighter to keep it smooth', network: 'Your internet is slow, so the picture is lighter to keep it smooth', phone: 'Your phone is busy, so the picture is lighter to keep it smooth' }[h.level] || '';
+        hb.className = 'stream-health small ' + (h.level === 'good' ? 'brand-text' : 'warn-text');
+        hb.innerHTML = String(html`<b>${say}</b><div class="tiny muted">${h.width || h.planWidth}×${h.height || h.planHeight} · ${h.fps || 0} fps · ${Math.round((h.kbps || 0) / 100) / 10} Mbps${h.uplinkKbps ? ' of ' + Math.round(h.uplinkKbps / 100) / 10 + ' Mbps upload' : ''}${h.hardware ? ' · video chip' : ' · no video chip'}</div>`);
+      };
+      clearInterval(healthTimer);
+      healthTimer = setInterval(showHealth, 4000);
+      showHealth();
       if (appCanOpenDnd()) {
         const d = Object.assign(document.createElement('button'), { className: 'btn secondary sm', textContent: 'Turn on Do Not Disturb' });
         d.onclick = appOpenDnd;
@@ -318,7 +349,7 @@ async function appHost(view, id, s, camera) {
   const stopped = (e) => { if (e.detail === id) { toast('Your stream has ended', 'info'); navigate('/watch'); } };
   window.addEventListener('crestnative:live_stopped', stopped);
   await start();
-  return () => window.removeEventListener('crestnative:live_stopped', stopped);
+  return () => { clearInterval(healthTimer); window.removeEventListener('crestnative:live_stopped', stopped); };
 }
 
 // The player takes the shape of the stream (phone screens are wider than TV
