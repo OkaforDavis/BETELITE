@@ -170,6 +170,7 @@ class MainActivity : Activity() {
         super.onResume()
         visiblePath = web.url?.let { Uri.parse(it).path }
         web.onResume()
+        web.resumeTimers()
         web.evaluateJavascript("document.dispatchEvent(new Event('crest-app-resume'))", null)
         if (Prefs.socketKey(this) != null && Push.mode(this) == "socket") BackupService.start(this)
     }
@@ -182,6 +183,10 @@ class MainActivity : Activity() {
     override fun onPause() {
         visiblePath = null
         web.onPause()
+        // While streaming, the game needs the processor: freeze the page's
+        // timers and animations until CrestArena is opened again (the stream
+        // itself, its notification and alerts run natively, not in the page).
+        if (LiveStream.isLive) web.pauseTimers()
         super.onPause()
     }
 

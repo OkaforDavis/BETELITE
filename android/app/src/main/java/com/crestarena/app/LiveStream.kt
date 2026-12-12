@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.app.Service
 import android.media.MediaCodecList
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -29,17 +30,19 @@ import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoCaptureParameter
 import io.livekit.android.room.track.VideoCodec
-import io.livekit.android.room.track.VideoPreset169
 import livekit.org.webrtc.RtpParameters
+import livekit.org.webrtc.RtpSender
+import livekit.org.webrtc.VideoSource
 import io.livekit.android.room.track.VideoEncoding
 import io.livekit.android.room.track.CameraPosition
-import io.livekit.android.webrtc.CustomVideoEncoderFactory
 import io.livekit.android.room.track.screencapture.ScreenCaptureParams
 import io.livekit.android.room.track.screencapture.ScreenCaptureService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -77,21 +80,52 @@ object LiveStream {
     fun hasCamera(c: Context) = ContextCompat.checkSelfPermission(c, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     /**
-     * The format the phone's video chip can compress (sharp and cool even while
-     * a game runs). VP8 when the chip has it, else H.264, else VP8 in software.
+     * Which formats the phone's video chip can compress, by the same rules
+     * WebRTC uses to accept a chip (so we never pick a format that then
+     * quietly falls back to the main processor, which heats the phone).
+     * Android 10+: any hardware encoder. Older: only Qualcomm / Exynos (/ Intel for VP8).
      */
-    private fun bestCodec(): String {
+    private fun hwEncoders(): Pair<Boolean, Boolean> {
+        var h264 = false; var vp8 = false
         try {
-            val hwVp8 = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { ci ->
-                ci.isEncoder && ci.supportedTypes.any { it.equals("video/x-vnd.on2.vp8", true) } &&
-                    (if (Build.VERSION.SDK_INT >= 29) ci.isHardwareAccelerated else !ci.name.startsWith("OMX.google.") && !ci.name.startsWith("c2.android."))
+            for (ci in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
+                if (!ci.isEncoder) continue
+                val n = ci.name
+                fun hw(legacy: List<String>) = if (Build.VERSION.SDK_INT >= 29) ci.isHardwareAccelerated else legacy.any { n.startsWith(it) }
+                if (ci.supportedTypes.any { it.equals("video/avc", true) } && hw(listOf("OMX.qcom.", "OMX.Exynos."))) h264 = true
+                if (ci.supportedTypes.any { it.equals("video/x-vnd.on2.vp8", true) } && hw(listOf("OMX.qcom.", "OMX.Exynos.", "OMX.Intel."))) vp8 = true
             }
-            if (hwVp8) return VideoCodec.VP8.codecName
-            val h264 = CustomVideoEncoderFactory(null, true, false).supportedCodecs.any { it.name.equals("H264", true) }
-            if (h264) return VideoCodec.H264.codecName
         } catch (_: Throwable) {}
-        return VideoCodec.VP8.codecName
+        return h264 to vp8
     }
+
+    /** The phone's full screen size in pixels (long side, short side). */
+    private fun screenSize(c: Context): Pair<Int, Int> {
+        val dm = android.util.DisplayMetrics()
+        try {
+            @Suppress("DEPRECATION")
+            c.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY).getRealMetrics(dm)
+        } catch (_: Throwable) { return 1920 to 1080 }
+        return maxOf(dm.widthPixels, dm.heightPixels) to minOf(dm.widthPixels, dm.heightPixels)
+    }
+
+    private fun isPortrait(c: Context): Boolean {
+        val dm = android.util.DisplayMetrics()
+        return try {
+            @Suppress("DEPRECATION")
+            c.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY).getRealMetrics(dm)
+            dm.heightPixels > dm.widthPixels
+        } catch (_: Throwable) { false }
+    }
+
+    /** Android's heat level (0 none .. 6 shutdown); 0 before Android 10. */
+    private fun thermal(c: Context) = if (Build.VERSION.SDK_INT >= 29)
+        try { c.getSystemService(PowerManager::class.java).currentThermalStatus } catch (_: Throwable) { 0 } else 0
+
+    /** Latest stream health, for the page ("Stream health") and the server log. */
+    @Volatile var health: String = "{}"
+        private set
+    private var monitor: Job? = null
 
     /** Connects and publishes. done(null) when live, or done("reason") on failure. */
     fun start(c: Context, url: String, token: String, projection: Intent, id: String, key: String, title: String, camera: Boolean, done: (String?) -> Unit) {
@@ -101,19 +135,22 @@ object LiveStream {
             stop(app, notifyServer = true)
         }
         streamId = id; appKey = key; this.title = title; startedAt = System.currentTimeMillis(); camOn = false; camAsked = camera
-        val codec = bestCodec()
+        val (hwH264, hwVp8) = hwEncoders()
+        val choice = StreamPlan.chooseCodec(hwH264, hwVp8)
+        val (sl, ss) = screenSize(app)
+        val first = StreamPlan.plan(StreamPlan.Input(sl, ss, choice.codec, choice.hardware, thermal(app), 0, "none", camera, -1, 0))
+        val codec = if (choice.codec == StreamPlan.Codec.H264) VideoCodec.H264.codecName else VideoCodec.VP8.codecName
         val r = LiveKit.create(app, RoomOptions(
             adaptiveStream = false,
             dynacast = true,
-            // HD (720p) at 30 fps, ~1.5 Mbps. Full HD at 2.5 Mbps was more than
-            // most phone data connections can send while a game runs, and made
-            // the phone hot, so the stream lagged. Smooth first: when the phone
-            // or the network struggles, it lowers sharpness, not the frame rate.
-            // One light 360p copy for viewers on weak networks.
-            screenShareTrackCaptureDefaults = LocalVideoTrackOptions(isScreencast = true, captureParams = VideoCaptureParameter(1280, 720, 30)),
+            // The size, frame rate and data rate come from StreamPlan, and are
+            // adjusted every few seconds to the phone's heat and the network.
+            // Same shape as the screen (no black bars). One copy only: a second
+            // smaller copy meant a second encoder running beside the game.
+            // Smooth first: under strain it lowers sharpness, not the frame rate.
+            screenShareTrackCaptureDefaults = LocalVideoTrackOptions(isScreencast = true, captureParams = VideoCaptureParameter(first.width, first.height, first.fps)),
             screenShareTrackPublishDefaults = VideoTrackPublishDefaults(
-                videoEncoding = VideoEncoding(1_500_000, 30), simulcast = true, videoCodec = codec,
-                simulcastLayers = listOf(VideoPreset169.H360),
+                videoEncoding = VideoEncoding(first.kbps * 1000, first.fps), simulcast = false, videoCodec = codec,
                 degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE,
             ),
             // Face camera: a small bubble, so it stays light.
@@ -121,8 +158,6 @@ object LiveStream {
             videoTrackPublishDefaults = VideoTrackPublishDefaults(videoEncoding = VideoEncoding(500_000, 24), simulcast = false, videoCodec = codec),
         ))
         room = r
-        // Swiping CrestArena away from recent apps ends the stream.
-        try { app.startService(Intent(app, LiveGuardService::class.java)) } catch (_: Throwable) {}
         job = scope.launch {
             try {
                 r.connect(url, token)
@@ -136,6 +171,7 @@ object LiveStream {
                 }
                 if (camera && hasCamera(app)) setCamera(app, true)
                 done(null)
+                monitor = scope.launch { watchHealth(app, r, choice, sl, ss, first) }
                 r.events.collect { e ->
                     if (e is RoomEvent.Disconnected && room === r) stop(app, notifyServer = true)
                 }
@@ -183,6 +219,7 @@ object LiveStream {
         val id = streamId; val key = appKey
         streamId = null; appKey = null
         job?.cancel(); job = null
+        monitor?.cancel(); monitor = null; health = "{}"
         try { (r.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack)?.setAudioBufferCallback(null) } catch (_: Throwable) {}
         gameAudio?.releaseAudioResources(); gameAudio = null
         // Stop each thing that records (screen, microphone, camera) before
@@ -201,7 +238,6 @@ object LiveStream {
             try { r.release() } catch (_: Throwable) {}
         }
         c.stopService(Intent(c, ScreenCaptureService::class.java))
-        c.stopService(Intent(c, LiveGuardService::class.java))
         c.stopService(Intent(c, CamService::class.java))
         camOn = false; camAsked = false; currentNotification = null
         c.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
@@ -217,6 +253,128 @@ object LiveStream {
         MainActivity.current?.get()?.let { a ->
             a.runOnUiThread { a.web.evaluateJavascript("window.__crestNative&&window.__crestNative.event&&window.__crestNative.event('live_stopped',${JSONObject.quote(id ?: "")})", null) }
         }
+    }
+
+    private fun num(v: Any?) = (v as? Number)?.toDouble()
+
+    /**
+     * Every 4 seconds: reads how the stream is doing (WebRTC's own numbers and
+     * Android's heat level), lets StreamPlan pick the right settings, and
+     * applies them without stopping the stream.
+     */
+    private suspend fun watchHealth(app: Context, r: Room, choice: StreamPlan.Choice, sl: Int, ss: Int, first: StreamPlan.Plan) {
+        var applied = first
+        (r.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? LocalVideoTrack)?.let { capSourceFps(it, first) }
+        var calmSince = System.currentTimeMillis()
+        var changedAt = System.currentTimeMillis()
+        var lastHeat = thermal(app)
+        var softwareSeen = false
+        var tick = 0
+        while (kotlin.coroutines.coroutineContext.isActive && room === r) {
+            delay(4000)
+            val track = r.localParticipant.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? LocalVideoTrack ?: continue
+            val report = try { track.getRTCStats() } catch (_: Throwable) { null }
+            var encoder = ""; var fps = 0.0; var limit = "none"; var uplink = 0.0; var rtt = 0.0; var sentW = 0; var sentH = 0
+            report?.statsMap?.values?.forEach { st ->
+                val m = st.members
+                when (st.type) {
+                    "outbound-rtp" -> if (m["kind"] == "video") {
+                        (m["encoderImplementation"] as? String)?.let { encoder = it }
+                        num(m["framesPerSecond"])?.let { fps = it }
+                        (m["qualityLimitationReason"] as? String)?.let { limit = it }
+                        num(m["frameWidth"])?.let { sentW = it.toInt() }
+                        num(m["frameHeight"])?.let { sentH = it.toInt() }
+                    }
+                    "candidate-pair" -> if (m["state"] == "succeeded" && m["nominated"] == true) {
+                        num(m["availableOutgoingBitrate"])?.let { uplink = maxOf(uplink, it) }
+                        num(m["currentRoundTripTime"])?.let { rtt = it }
+                    }
+                }
+            }
+            // WebRTC fell back to the main processor even though the chip was expected.
+            if (encoder.isNotEmpty() && listOf("libvpx", "libaom", "OpenH264", "c2.android", "OMX.google").any { encoder.contains(it, true) }) softwareSeen = true
+            val heat = thermal(app)
+            val now = System.currentTimeMillis()
+            // Give the encoder a few seconds to settle after a change before judging it.
+            val settled = now - changedAt > 8000
+            val trouble = heat > lastHeat || (settled && (limit == "cpu" || limit == "bandwidth"))
+            if (trouble) calmSince = now
+            lastHeat = heat
+            val p = StreamPlan.plan(StreamPlan.Input(sl, ss, choice.codec, choice.hardware && !softwareSeen, heat,
+                (uplink / 1000).toInt(), if (settled) limit else "none", camOn, applied.tier, ((now - calmSince) / 1000).toInt()))
+            if (p != applied) {
+                applyPlan(app, track, p)
+                changedAt = now
+                applied = p
+            }
+            val level = when {
+                heat >= StreamPlan.THERMAL_SEVERE -> "hot"
+                limit == "bandwidth" || (uplink in 1.0..900_000.0) -> "network"
+                limit == "cpu" || !(choice.hardware && !softwareSeen) -> "phone"
+                else -> "good"
+            }
+            health = JSONObject().put("level", level).put("encoder", encoder).put("hardware", choice.hardware && !softwareSeen)
+                .put("codec", choice.codec.name).put("fps", fps.toInt()).put("width", sentW).put("height", sentH)
+                .put("planWidth", p.width).put("planHeight", p.height).put("planFps", p.fps).put("kbps", p.kbps)
+                .put("uplinkKbps", (uplink / 1000).toInt()).put("rttMs", (rtt * 1000).toInt()).put("thermal", heat)
+                .put("limit", limit).put("tier", p.tier).put("camera", camOn).toString()
+            if (tick++ % 8 == 0) reportHealth()
+        }
+    }
+
+    /**
+     * Changes size / frame rate / data rate while live. The new size is also
+     * stored in the track's options, which LiveKit uses when the phone turns
+     * (portrait CrestArena, landscape game), so a turn keeps the new size.
+     */
+    private fun applyPlan(app: Context, track: LocalVideoTrack, p: StreamPlan.Plan) {
+        try {
+            track.options = track.options.copy(captureParams = VideoCaptureParameter(p.width, p.height, p.fps))
+            if (isPortrait(app)) track.capturer.changeCaptureFormat(p.height, p.width, p.fps)
+            else track.capturer.changeCaptureFormat(p.width, p.height, p.fps)
+        } catch (_: Throwable) {}
+        capSourceFps(track, p)
+        try {
+            // LiveKit keeps the sender internal; it is a plain WebRTC RtpSender.
+            val sender = track.javaClass.methods.firstOrNull { it.name.startsWith("getSender") && it.parameterTypes.isEmpty() }?.invoke(track) as? RtpSender ?: return
+            val params = sender.parameters
+            for (e in params.encodings) { e.maxBitrateBps = p.kbps * 1000; e.maxFramerate = p.fps }
+            sender.setParameters(params)
+        } catch (_: Throwable) {}
+    }
+
+    /**
+     * Drops extra frames where they come in. A 90/120 Hz screen hands over up
+     * to 120 pictures a second; only the planned 15-30 are worth passing on.
+     */
+    private fun capSourceFps(track: LocalVideoTrack, p: StreamPlan.Plan) {
+        try {
+            var cls: Class<*>? = track.javaClass
+            while (cls != null) {
+                val f = cls.declaredFields.firstOrNull { VideoSource::class.java.isAssignableFrom(it.type) }
+                if (f != null) {
+                    f.isAccessible = true
+                    (f.get(track) as? VideoSource)?.adaptOutputFormat(p.width, p.height, p.height, p.width, p.fps)
+                    return
+                }
+                cls = cls.superclass
+            }
+        } catch (_: Throwable) {}
+    }
+
+    /** Sends the health numbers to the server log, so problems can be traced. */
+    private fun reportHealth() {
+        val id = streamId ?: return; val key = appKey ?: return; val h = health
+        Thread {
+            try {
+                val conn = URL("${BuildConfig.SITE}/api/streams/$id/health").openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"; conn.connectTimeout = 10000; conn.readTimeout = 10000; conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                val body = JSONObject().put("key", key).put("health", JSONObject(h)).put("model", Build.MANUFACTURER + " " + Build.MODEL).put("android", Build.VERSION.SDK_INT)
+                conn.outputStream.use { it.write(body.toString().toByteArray()) }
+                conn.responseCode
+            } catch (_: Exception) {}
+        }.start()
     }
 
     private fun notification(c: Context): Notification {
@@ -270,23 +428,5 @@ class CamService : Service() {
             else startForeground(LiveStream.NOTIF_ID, n)
         } catch (_: Throwable) { stopSelf() }
         return START_NOT_STICKY
-    }
-}
-
-/**
- * Runs while live. Android calls onTaskRemoved when the player swipes
- * CrestArena away from recent apps: that means "quit", so the stream ends
- * (before, the screen kept streaming with the app closed).
- */
-class LiveGuardService : Service() {
-    override fun onBind(intent: Intent?): IBinder? = null
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!LiveStream.isLive) stopSelf()
-        return START_NOT_STICKY
-    }
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        LiveStream.stop(applicationContext, notifyServer = true)
-        stopSelf()
-        super.onTaskRemoved(rootIntent)
     }
 }

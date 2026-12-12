@@ -466,6 +466,11 @@ button.list-row:active { background: var(--surface-2); }
 .video-wrap:has(.app-live) { aspect-ratio: auto; background: var(--surface-2, var(--surface)); border: 1px solid var(--line); }
 .app-live { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 28px 18px; }
 .app-live .small { max-width: 34ch; }
+.stream-health { text-align: center; }
+.warn-text { color: var(--warn); }
+/* Watching or hosting a stream: holiday decorations off, nothing animating over the video. */
+html.watching .ch-hunt-layer, html.watching .ch-layer, html.watching .ch-doodle-wrap, html.watching .ch-hero-bulb { display: none !important; }
+html.watching .ch-item, html.watching .ch-item *, html.watching .ch-bar *, html.watching .ch-hostgar *, html.watching .ch-wrap * { animation: none !important; }
 .chat { height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .chat .msg { font-size: 14px; }
 .chat .msg b { color: var(--brand); margin-right: 6px; }

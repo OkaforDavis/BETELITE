@@ -64,6 +64,10 @@ export async function appSignOut() {
 }
 
 export const appRequestBattery = () => N?.requestBattery();
+// Allowed to run without battery limits (phones that close background apps leave it alone).
+export const appBatteryOk = () => !N || nativeInfo().battery !== false;
+// How the app's live screen stream is doing (app 1.4.2+): {} when unknown.
+export const appStreamHealth = () => { try { return JSON.parse(N?.streamHealth?.() || '{}'); } catch { return {}; } };
 
 // Go live → Screen inside the app (app 1.2+): the app streams the phone's screen itself.
 export const appCanStreamScreen = () => !!N && !!nativeInfo().screenStream && typeof N.startScreenStream === 'function';

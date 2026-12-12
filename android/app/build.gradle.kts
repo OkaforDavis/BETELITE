@@ -44,8 +44,8 @@ android {
         applicationId = "com.crestarena.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.4.1"
+        versionCode = 8
+        versionName = "1.4.2"
         // Phone chips only (keeps the download small; covers all phones from the last ~10 years).
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         buildConfigField("String", "SITE", "\"https://crestarena.com\"")
@@ -94,4 +94,5 @@ dependencies {
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     // Screen streaming for Go live (same LiveKit service as the website).
     implementation("io.livekit:livekit-android:2.30.0")
+    testImplementation("junit:junit:4.13.2")
 }

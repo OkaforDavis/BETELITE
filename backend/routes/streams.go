@@ -2,6 +2,8 @@ package routes
 
 import (
 	"crypto/subtle"
+	"encoding/json"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -93,6 +95,30 @@ func SetupStreamRoutes(api fiber.Router, hub *ws.Hub) {
 			endStream(hub, s.ID)
 		}
 		return utils.SendSuccess(c, fiber.Map{"ended": ok})
+	})
+
+	// The Android app reports how its screen stream is doing every ~30
+	// seconds (encoder, size, frame rate, upload speed, phone heat). Logged so
+	// lag and heat problems can be traced to the phone or the network.
+	api.Post("/streams/:id/health", func(c *fiber.Ctx) error {
+		var req struct {
+			Key     string          `json:"key"`
+			Health  json.RawMessage `json:"health"`
+			Model   string          `json:"model"`
+			Android int             `json:"android"`
+		}
+		if err := c.BodyParser(&req); err != nil || len(req.Health) > 2000 || len(req.Model) > 80 {
+			return utils.SendError(c, 400, "Invalid request")
+		}
+		streamsMu.RLock()
+		s, ok := streams[c.Params("id")]
+		ok = ok && s.appKey != "" && subtle.ConstantTimeCompare([]byte(s.appKey), []byte(req.Key)) == 1
+		streamsMu.RUnlock()
+		if !ok {
+			return utils.SendError(c, 404, "Stream not found")
+		}
+		log.Printf("[STREAM HEALTH] %s %q android=%d %s", s.ID, req.Model, req.Android, req.Health)
+		return utils.SendSuccess(c, fiber.Map{})
 	})
 
 	st := api.Group("/streams", middleware.AuthRequired())
