@@ -6,9 +6,11 @@ import { gameChips } from '../components.js';
 import { navigate } from '../router.js';
 import * as rt from '../realtime.js';
 import { tipButton, bindTipButtons } from '../tips.js';
-import { inApp, isAndroid, appCanStreamScreen, appCanFaceCam, appStartScreenStream, appStopScreenStream, appSetStreamCamera, appCanOpenDnd, appOpenDnd } from '../native.js';
+import { inApp, isAndroid, appLiveStream, appCanStreamScreen, appCanFaceCam, appStartScreenStream, appStopScreenStream, appSetStreamCamera, appCanOpenDnd, appOpenDnd } from '../native.js';
 
-const LIVEKIT_SRC = 'https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js';
+// Served from crestarena.com (cached for a year) instead of a CDN that
+// looked up the newest version on every visit.
+const LIVEKIT_SRC = '/vendor/livekit-client-2.26.3.js';
 const browserScreen = !!navigator.mediaDevices?.getDisplayMedia && !/android|iphone|ipad/i.test(navigator.userAgent);
 const appScreen = appCanStreamScreen(); // the Android app streams the screen itself
 const canShareScreen = browserScreen || appScreen;
@@ -111,68 +113,26 @@ async function room(view, id) {
   const chat = view.querySelector('#chat');
   let lk = null;
   let offApp = null;
+  let isHost = false;
+  let appMode = false;
+  let over = false;
+  const wrap = view.querySelector('.video-wrap');
 
-  try {
-    await loadScript(LIVEKIT_SRC);
-    const { token, isHost, url } = await post(`/streams/${id}/token`);
-    const { streams } = await get('/streams');
-    const s = streams.find((x) => x.id === id);
-    view.querySelector('#meta').innerHTML = String(html`<div class="row" style="gap:10px"><div class="grow" style="min-width:0"><div class="h3 ellipsis">${s?.title || 'Live'}</div><div class="small muted"><span data-player="${s && !isHost ? s.hostId : ''}">${s?.hostName || ''}</span> <span class="badge danger live" style="margin-left:6px">Live</span></div></div>
-      ${s && !isHost ? tipButton({ to: s.hostId, name: s.hostName, context: 'stream', refId: s.id }) : ''}</div>`);
-    bindTipButtons(view.querySelector('#meta'));
-
-    const source = sessionStorage.getItem('crestarena.stream-source') || 'camera';
-    if (isHost && source !== 'camera' && appScreen) offApp = await appHost(view, id, s, source === 'both');
-    else {
-      const L = window.LivekitClient;
-      lk = new L.Room({ adaptiveStream: { pixelDensity: 'screen' }, dynacast: true });
-      // The game fills the player; the streamer's face (if any) sits in a bubble.
-      const tracks = { screen: null, camera: null };
-      const layout = () => {
-        const { screen, camera } = tracks;
-        if (screen) {
-          camera?.detach(video);
-          screen.attach(video);
-          if (camera) camera.attach(face);
-          face.hidden = !camera;
-        } else {
-          face.hidden = true;
-          camera?.detach(face);
-          camera?.attach(video);
-        }
-      };
-      const slot = (t) => (t.source === L.Track.Source.ScreenShare ? 'screen' : 'camera');
-      lk.on(L.RoomEvent.TrackSubscribed, (track) => {
-        if (track.kind === 'video') { tracks[slot(track)] = track; layout(); }
-        if (track.kind === 'audio') { track.attach(video); view.querySelector('#unmute').hidden = false; }
-      });
-      lk.on(L.RoomEvent.TrackUnsubscribed, (track) => {
-        if (track.kind !== 'video') return;
-        if (tracks[slot(track)] === track) tracks[slot(track)] = null;
-        track.detach();
-        layout();
-      });
-      lk.on(L.RoomEvent.Disconnected, () => toast('The stream has ended', 'info'));
-      await lk.connect(url, token);
-
-      if (isHost) {
-        const lp = lk.localParticipant;
-        if (source !== 'camera') await lp.setScreenShareEnabled(true, { audio: true, resolution: { width: 1920, height: 1080, frameRate: 30 } },
-          { screenShareEncoding: { maxBitrate: 3_000_000, maxFramerate: 30 } });
-        if (source !== 'screen') await lp.setCameraEnabled(true, source === 'both' ? { resolution: { width: 640, height: 480, frameRate: 24 } } : undefined)
-          .catch((e) => { if (source === 'camera') throw e; toast("Couldn't use your camera. Streaming your screen only.", 'info'); });
-        await lp.setMicrophoneEnabled(true);
-        tracks.screen = lp.getTrackPublication(L.Track.Source.ScreenShare)?.track || null;
-        tracks.camera = lp.getTrackPublication(L.Track.Source.Camera)?.track || null;
-        layout();
-        const end = view.querySelector('#end');
-        end.hidden = false;
-        end.onclick = async () => { await del('/streams/' + id).catch(() => {}); lk.disconnect(); navigate('/watch'); };
-      }
-    }
-  } catch (e) {
-    toastError(e);
-  }
+  // The stream is over (the host ended it, their phone stopped sending, or an
+  // admin closed it): stop the player and say so, instead of a frozen picture.
+  const ended = (text) => {
+    if (over || !view.isConnected) return;
+    over = true;
+    lk?.disconnect();
+    view.querySelector('#end').hidden = true;
+    view.querySelector('#unmute').hidden = true;
+    view.querySelector('#meta .badge.live')?.remove();
+    view.querySelector('#say')?.remove();
+    wrap.innerHTML = String(html`<div class="app-live"><div class="icon-tile">${ic('tv')}</div>
+      <div class="h3">This stream has ended</div><div class="small muted">${text || 'Thanks for watching.'}</div>
+      <a class="btn secondary sm" href="/watch">${ic('radio')} See who else is live</a></div>`);
+  };
+  const offEnd = rt.on('stream_end', (d) => { if (d?.id === id) ended(isHost ? 'Your stream has ended.' : ''); });
 
   view.querySelector('#unmute').onclick = (e) => { video.muted = false; video.play(); e.currentTarget.hidden = true; };
 
@@ -196,7 +156,121 @@ async function room(view, id) {
   };
   const offDenied = rt.on('chat_denied', (d) => { if (d.room === roomName) toast(d.reason, 'info'); });
 
-  return () => { off(); offDenied(); offApp?.(); rt.leaveRoom(roomName); lk?.disconnect(); };
+  try {
+    // Player, ticket and stream details at the same time (was one after another).
+    const [, tok, { streams }] = await Promise.all([loadScript(LIVEKIT_SRC), post(`/streams/${id}/token`), get('/streams')]);
+    const { token, url } = tok;
+    isHost = tok.isHost;
+    const s = streams.find((x) => x.id === id);
+    if (!s) return ended(), cleanup;
+    view.querySelector('#meta').innerHTML = String(html`<div class="row" style="gap:10px"><div class="grow" style="min-width:0"><div class="h3 ellipsis">${s.title || 'Live'}</div><div class="small muted"><span data-player="${!isHost ? s.hostId : ''}">${s.hostName || ''}</span> <span class="badge danger live" style="margin-left:6px">Live</span> <span class="badge warn" id="reconn" hidden>Reconnecting…</span></div></div>
+      ${!isHost ? tipButton({ to: s.hostId, name: s.hostName, context: 'stream', refId: s.id }) : ''}</div>`);
+    bindTipButtons(view.querySelector('#meta'));
+
+    const source = sessionStorage.getItem('crestarena.stream-source') || 'camera';
+    // The app is already sending this stream (e.g. reopened from the "You're
+    // live" notification): show its controls, never start the camera on top.
+    appMode = isHost && appScreen && (appLiveStream() === id || source !== 'camera');
+    if (appMode) offApp = await appHost(view, id, s, source === 'both');
+    else {
+      const L = window.LivekitClient;
+      // adaptiveStream picks the quality that fits the player's size and the
+      // viewer's network (weak data gets the light copy, no stalls).
+      lk = new L.Room({ adaptiveStream: true, dynacast: true, disconnectOnPageLeave: true });
+      // The game fills the player; the streamer's face (if any) sits in a bubble.
+      const tracks = { screen: null, camera: null };
+      const layout = () => {
+        if (over) return;
+        const { screen, camera } = tracks;
+        if (screen) {
+          camera?.detach(video);
+          screen.attach(video);
+          if (camera) camera.attach(face);
+          face.hidden = !camera;
+        } else {
+          face.hidden = true;
+          camera?.detach(face);
+          camera?.attach(video);
+        }
+      };
+      const slot = (t) => (t.source === L.Track.Source.ScreenShare ? 'screen' : 'camera');
+      lk.on(L.RoomEvent.TrackSubscribed, (track) => {
+        if (track.kind === 'video') { tracks[slot(track)] = track; layout(); }
+        if (track.kind === 'audio') { track.attach(video); view.querySelector('#unmute').hidden = !video.muted; }
+      });
+      lk.on(L.RoomEvent.TrackUnsubscribed, (track) => {
+        if (track.kind !== 'video') return;
+        if (tracks[slot(track)] === track) tracks[slot(track)] = null;
+        track.detach();
+        layout();
+      });
+      const reconn = view.querySelector('#reconn');
+      lk.on(L.RoomEvent.Reconnecting, () => { reconn.hidden = false; });
+      lk.on(L.RoomEvent.Reconnected, () => { reconn.hidden = true; });
+      lk.on(L.RoomEvent.Disconnected, (reason) => {
+        if (reason === L.DisconnectReason.CLIENT_INITIATED) return;
+        ended(reason === L.DisconnectReason.ROOM_DELETED ? '' : 'The connection was lost.');
+      });
+      await lk.connect(url, token);
+
+      if (isHost) {
+        const lp = lk.localParticipant;
+        if (source !== 'camera') {
+          await lp.setScreenShareEnabled(true, { audio: true, resolution: { width: 1920, height: 1080, frameRate: 30 } },
+            { screenShareEncoding: { maxBitrate: 2_500_000, maxFramerate: 30 }, screenShareSimulcastLayers: [new L.VideoPreset(640, 360, 500_000, 30)] });
+        }
+        if (source !== 'screen') await lp.setCameraEnabled(true, source === 'both' ? { resolution: { width: 640, height: 480, frameRate: 24 } } : undefined)
+          .catch((e) => { if (source === 'camera') throw e; toast("Couldn't use your camera. Streaming your screen only.", 'info'); });
+        await lp.setMicrophoneEnabled(true);
+        tracks.screen = lp.getTrackPublication(L.Track.Source.ScreenShare)?.track || null;
+        tracks.camera = lp.getTrackPublication(L.Track.Source.Camera)?.track || null;
+        layout();
+        // The browser's own "Stop sharing" button: with only the screen there's
+        // nothing left to show, so the stream ends; with the camera it carries on.
+        lk.on(L.RoomEvent.LocalTrackUnpublished, (pub) => {
+          if (pub.source !== L.Track.Source.ScreenShare || over) return;
+          tracks.screen = null;
+          if (tracks.camera) return layout();
+          stopHosting();
+        });
+        const end = view.querySelector('#end');
+        end.hidden = false;
+        end.onclick = () => busy(end, stopHosting);
+      }
+    }
+  } catch (e) {
+    if (/ended/i.test(e?.message || '')) return ended(), cleanup;
+    toastError(e);
+  }
+
+  // Ends the stream for everyone and turns off the camera, microphone and
+  // screen sharing straight away.
+  async function stopHosting() {
+    const was = lk;
+    lk = null;
+    over = true;
+    await was?.disconnect(true);
+    await del('/streams/' + id).catch(() => {});
+    navigate('/watch');
+  }
+
+  return cleanup;
+
+  // Leaving the page: viewers stop watching. A host streaming from the
+  // browser stops too (camera, microphone and screen off) and the stream ends,
+  // instead of staying "live" with nothing in it. The app's screen stream keeps
+  // going (you leave to play your game); End it here or from the notification.
+  function cleanup() {
+    off(); offDenied(); offEnd(); offApp?.(); rt.leaveRoom(roomName);
+    if (isHost && !appMode && !over && lk) { stopHostingQuietly(); return; }
+    lk?.disconnect(true);
+  }
+  function stopHostingQuietly() {
+    const was = lk;
+    lk = null;
+    was.disconnect(true);
+    del('/streams/' + id).catch(() => {});
+  }
 }
 
 // Host in the Android app with "Screen": the app streams the phone's screen

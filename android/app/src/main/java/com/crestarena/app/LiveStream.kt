@@ -35,11 +35,13 @@ import io.livekit.android.room.track.VideoEncoding
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.webrtc.CustomVideoEncoderFactory
 import io.livekit.android.room.track.screencapture.ScreenCaptureParams
+import io.livekit.android.room.track.screencapture.ScreenCaptureService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -103,13 +105,14 @@ object LiveStream {
         val r = LiveKit.create(app, RoomOptions(
             adaptiveStream = false,
             dynacast = true,
-            // Full HD at 30 fps (~2.5 Mbps). Smooth first: when the phone or the
-            // network struggles, it lowers sharpness instead of dropping frames.
-            // One light 360p copy for viewers on weak networks (two copies, not
-            // three, so the phone has less to do while the game runs).
-            screenShareTrackCaptureDefaults = LocalVideoTrackOptions(isScreencast = true, captureParams = VideoCaptureParameter(1920, 1080, 30)),
+            // HD (720p) at 30 fps, ~1.5 Mbps. Full HD at 2.5 Mbps was more than
+            // most phone data connections can send while a game runs, and made
+            // the phone hot, so the stream lagged. Smooth first: when the phone
+            // or the network struggles, it lowers sharpness, not the frame rate.
+            // One light 360p copy for viewers on weak networks.
+            screenShareTrackCaptureDefaults = LocalVideoTrackOptions(isScreencast = true, captureParams = VideoCaptureParameter(1280, 720, 30)),
             screenShareTrackPublishDefaults = VideoTrackPublishDefaults(
-                videoEncoding = VideoEncoding(2_500_000, 30), simulcast = true, videoCodec = codec,
+                videoEncoding = VideoEncoding(1_500_000, 30), simulcast = true, videoCodec = codec,
                 simulcastLayers = listOf(VideoPreset169.H360),
                 degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE,
             ),
@@ -118,6 +121,8 @@ object LiveStream {
             videoTrackPublishDefaults = VideoTrackPublishDefaults(videoEncoding = VideoEncoding(500_000, 24), simulcast = false, videoCodec = codec),
         ))
         room = r
+        // Swiping CrestArena away from recent apps ends the stream.
+        try { app.startService(Intent(app, LiveGuardService::class.java)) } catch (_: Throwable) {}
         job = scope.launch {
             try {
                 r.connect(url, token)
@@ -180,8 +185,23 @@ object LiveStream {
         job?.cancel(); job = null
         try { (r.localParticipant.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack)?.setAudioBufferCallback(null) } catch (_: Throwable) {}
         gameAudio?.releaseAudioResources(); gameAudio = null
-        try { r.disconnect() } catch (_: Throwable) {}
-        try { r.release() } catch (_: Throwable) {}
+        // Stop each thing that records (screen, microphone, camera) before
+        // leaving, so Android's "recording your screen" icon goes away at once.
+        val lp = r.localParticipant
+        for (src in listOf(Track.Source.SCREEN_SHARE, Track.Source.MICROPHONE, Track.Source.CAMERA)) {
+            try { lp.getTrackPublication(src)?.track?.stop() } catch (_: Throwable) {}
+        }
+        scope.launch {
+            withTimeoutOrNull(3000) {
+                try { lp.setScreenShareEnabled(false) } catch (_: Throwable) {}
+                try { lp.setMicrophoneEnabled(false) } catch (_: Throwable) {}
+                try { lp.setCameraEnabled(false) } catch (_: Throwable) {}
+            }
+            try { r.disconnect() } catch (_: Throwable) {}
+            try { r.release() } catch (_: Throwable) {}
+        }
+        c.stopService(Intent(c, ScreenCaptureService::class.java))
+        c.stopService(Intent(c, LiveGuardService::class.java))
         c.stopService(Intent(c, CamService::class.java))
         camOn = false; camAsked = false; currentNotification = null
         c.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
@@ -250,5 +270,23 @@ class CamService : Service() {
             else startForeground(LiveStream.NOTIF_ID, n)
         } catch (_: Throwable) { stopSelf() }
         return START_NOT_STICKY
+    }
+}
+
+/**
+ * Runs while live. Android calls onTaskRemoved when the player swipes
+ * CrestArena away from recent apps: that means "quit", so the stream ends
+ * (before, the screen kept streaming with the app closed).
+ */
+class LiveGuardService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!LiveStream.isLive) stopSelf()
+        return START_NOT_STICKY
+    }
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        LiveStream.stop(applicationContext, notifyServer = true)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 }

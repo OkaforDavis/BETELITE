@@ -32,9 +32,11 @@ type Stream struct {
 var (
 	streamsMu sync.RWMutex
 	streams   = map[string]*Stream{}
+	sweepOnce sync.Once
 )
 
 func SetupStreamRoutes(api fiber.Router, hub *ws.Hub) {
+	sweepOnce.Do(func() { sweepStreams(hub) })
 	api.Get("/streams", func(c *fiber.Ctx) error {
 		streamsMu.RLock()
 		list := make([]*Stream, 0, len(streams))
@@ -83,16 +85,12 @@ func SetupStreamRoutes(api fiber.Router, hub *ws.Hub) {
 			Key string `json:"key"`
 		}
 		c.BodyParser(&req)
-		streamsMu.Lock()
+		streamsMu.RLock()
 		s, ok := streams[c.Params("id")]
-		if ok && s.appKey != "" && subtle.ConstantTimeCompare([]byte(s.appKey), []byte(req.Key)) == 1 {
-			delete(streams, s.ID)
-		} else {
-			ok = false
-		}
-		streamsMu.Unlock()
+		ok = ok && s.appKey != "" && subtle.ConstantTimeCompare([]byte(s.appKey), []byte(req.Key)) == 1
+		streamsMu.RUnlock()
 		if ok {
-			ws.BroadcastEvent(hub, "stream_end", fiber.Map{"id": s.ID})
+			endStream(hub, s.ID)
 		}
 		return utils.SendSuccess(c, fiber.Map{"ended": ok})
 	})
@@ -119,12 +117,18 @@ func SetupStreamRoutes(api fiber.Router, hub *ws.Hub) {
 			ID: "stream_" + utils.GenerateBaseID(), HostID: uid, HostName: services.Username(c.Context(), uid),
 			Title: title, Game: req.Game, MatchID: req.MatchID, StartedAt: time.Now(),
 		}
+		var replaced []string
 		streamsMu.Lock()
 		for id, old := range streams { // one live stream per host
 			if old.HostID == uid {
-				delete(streams, id)
+				replaced = append(replaced, id)
 			}
 		}
+		streamsMu.Unlock()
+		for _, id := range replaced { // the old one really stops (viewers and the phone app)
+			endStream(hub, id)
+		}
+		streamsMu.Lock()
 		streams[s.ID] = s
 		streamsMu.Unlock()
 		ws.BroadcastEvent(hub, "stream_start", s)
@@ -132,18 +136,15 @@ func SetupStreamRoutes(api fiber.Router, hub *ws.Hub) {
 	})
 
 	st.Delete("/:id", func(c *fiber.Ctx) error {
-		streamsMu.Lock()
+		streamsMu.RLock()
 		s, ok := streams[c.Params("id")]
-		if ok && (s.HostID == middleware.GetUID(c) || middleware.IsAdminCtx(c)) {
-			delete(streams, s.ID)
-		} else {
-			ok = false
-		}
-		streamsMu.Unlock()
+		ok = ok && (s.HostID == middleware.GetUID(c) || middleware.IsAdminCtx(c))
+		streamsMu.RUnlock()
 		if !ok {
 			return utils.SendError(c, 404, "Stream not found")
 		}
-		ws.BroadcastEvent(hub, "stream_end", fiber.Map{"id": s.ID})
+		// Closes the room too, so the phone app stops recording the screen.
+		endStream(hub, s.ID)
 		return utils.SendSuccess(c, fiber.Map{})
 	})
 
