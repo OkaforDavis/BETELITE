@@ -44,8 +44,8 @@ android {
         applicationId = "com.crestarena.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.4.2"
+        versionCode = 9
+        versionName = "1.4.3"
         // Phone chips only (keeps the download small; covers all phones from the last ~10 years).
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         buildConfigField("String", "SITE", "\"https://crestarena.com\"")

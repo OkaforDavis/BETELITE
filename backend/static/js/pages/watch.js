@@ -6,7 +6,7 @@ import { gameChips } from '../components.js';
 import { navigate } from '../router.js';
 import * as rt from '../realtime.js';
 import { tipButton, bindTipButtons } from '../tips.js';
-import { inApp, isAndroid, appLiveStream, appCanStreamScreen, appCanFaceCam, appStartScreenStream, appStopScreenStream, appSetStreamCamera, appCanOpenDnd, appOpenDnd, appBatteryOk, appRequestBattery, appStreamHealth } from '../native.js';
+import { inApp, isAndroid, appLiveStream, appCanStreamScreen, appCanFaceCam, appStartScreenStream, appStopScreenStream, appSetStreamCamera, appCanOpenDnd, appOpenDnd, appBatteryOk, appRequestBattery, appStreamHealth, appSetLandscape } from '../native.js';
 
 // Served from crestarena.com (cached for a year) instead of a CDN that
 // looked up the newest version on every visit.
@@ -110,6 +110,7 @@ async function room(view, id) {
   const video = view.querySelector('#video');
   const face = view.querySelector('#face');
   fitVideo(video);
+  videoControls(video);
   const chat = view.querySelector('#chat');
   let lk = null;
   let offApp = null;
@@ -360,6 +361,54 @@ function fitVideo(video) {
     if (!video.videoWidth || !video.videoHeight) return;
     const r = Math.min(2.4, Math.max(0.56, video.videoWidth / video.videoHeight));
     wrap.style.aspectRatio = String(r);
+  });
+}
+
+// Full screen and Fit / Fill for viewers. Always starts on Fit (the whole
+// picture); Fill covers the screen and crops the edges a little. Double-tap
+// the video to go in or out of full screen.
+function videoControls(video) {
+  const wrap = video.closest('.video-wrap');
+  wrap.insertAdjacentHTML('beforeend', String(html`<div class="vctl">
+    <button type="button" class="vbtn" data-fit aria-pressed="false">Fill</button>
+    <button type="button" class="vbtn" data-fs aria-label="Full screen">${ic('expand')}</button></div>`));
+  const fitBtn = wrap.querySelector('[data-fit]');
+  const fsBtn = wrap.querySelector('[data-fs]');
+  fitBtn.onclick = () => {
+    const on = wrap.classList.toggle('fill');
+    fitBtn.textContent = on ? 'Fit' : 'Fill';
+    fitBtn.setAttribute('aria-pressed', String(on));
+  };
+  const isFull = () => (document.fullscreenElement || document.webkitFullscreenElement) === wrap;
+  const enter = async () => {
+    try {
+      if (wrap.requestFullscreen) await wrap.requestFullscreen({ navigationUI: 'hide' });
+      else if (wrap.webkitRequestFullscreen) wrap.webkitRequestFullscreen();
+      else if (video.webkitEnterFullscreen) return video.webkitEnterFullscreen(); // iPhone: its own player
+      else return;
+    } catch { return; }
+    // A wide stream turns the phone sideways (portrait streams stay upright).
+    if (video.videoWidth >= video.videoHeight && !appSetLandscape(true)) screen.orientation?.lock?.('landscape').catch(() => {});
+  };
+  const exit = () => (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
+  fsBtn.onclick = (e) => { e.stopPropagation(); isFull() ? exit() : enter(); };
+  const onChange = () => {
+    if (!wrap.isConnected) return off();
+    const full = isFull();
+    wrap.classList.toggle('full', full);
+    fsBtn.innerHTML = String(ic(full ? 'shrink' : 'expand'));
+    fsBtn.setAttribute('aria-label', full ? 'Exit full screen' : 'Full screen');
+    if (!full) {
+      appSetLandscape(false);
+      try { screen.orientation?.unlock?.(); } catch { /* not locked */ }
+    }
+  };
+  const off = () => ['fullscreenchange', 'webkitfullscreenchange'].forEach((t) => document.removeEventListener(t, onChange));
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach((t) => document.addEventListener(t, onChange));
+  let lastTap = 0;
+  video.addEventListener('click', () => {
+    const now = Date.now();
+    if (now - lastTap < 320) { lastTap = 0; isFull() ? exit() : enter(); } else lastTap = now;
   });
 }
 

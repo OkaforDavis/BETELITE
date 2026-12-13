@@ -105,6 +105,7 @@ export function tournamentCard(t) {
     </div>
     <div class="h3" style="margin-top:12px">${t.name}</div>
     <div class="small muted">${t.gameName}${t.hostId ? html` · Hosted by ${t.hostId === me() ? 'you' : t.hostName}` : ''}${t.joined ? html` · <span class="brand-text">You're in</span>` : ''}</div>
+    ${t.startsAt && t.status === 'open' ? html`<div class="small" style="margin-top:6px;color:var(--brand)">${ic('clock')} ${new Date(t.startsAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</div>` : ''}
     <div class="grid-3" style="margin-top:14px">
       <div><div class="tiny faint">ENTRY</div><div class="h3 num">${t.entryFee ? money(t.entryFee, t.currency) : t.membersOnly ? 'Members' : t.hostId ? 'Free' : '1 entry'}</div></div>
       <div><div class="tiny faint">${t.teamSize ? '1ST · EACH' : '1ST PRIZE'}</div><div class="h3 num brand-text">${top ? money(top, prizes.cur) : '—'}</div></div>

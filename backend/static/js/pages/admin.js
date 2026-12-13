@@ -380,8 +380,8 @@ async function tournaments(body, redraw) {
         <div class="field" id="team-field"><span class="label">Played as</span><div class="seg" id="tsize"></div>
           <p class="hint" id="team-hint"></p></div>
         <div id="settings-slot"></div>
-        <label class="field" id="starts-field" hidden><span class="label">Start time (your local time)</span><input class="input" type="datetime-local" name="startsAt">
-          <span class="hint">Players get a reminder 15 minutes before. At start time, post the Room ID on the cup page.</span></label>
+        <label class="field" id="starts-field"><span class="label">Start time (your local time)<span id="starts-opt"> · optional</span></span><input class="input" type="datetime-local" name="startsAt">
+          <span class="hint" id="starts-hint"></span></label>
         <div class="grid-2" style="margin-top:14px">
           <label class="field"><span class="label" id="max-label">Players</span><select class="select" name="max"><option>4</option><option selected>8</option><option>16</option><option>32</option><option>64</option></select></label>
           <label class="field" style="margin-top:0" id="hours-field"><span class="label">Hours per round</span><input class="input num" name="hours" inputmode="numeric" value="24"></label></div>
@@ -439,7 +439,10 @@ async function tournaments(body, redraw) {
           const cur = +f.max.value;
           f.max.innerHTML = sizes.map((n) => `<option ${n === (sizes.includes(cur) ? cur : team ? 2 : 8) ? 'selected' : ''}>${n}</option>`).join('');
           root.querySelector('#hours-field').hidden = format === 'ffa';
-          root.querySelector('#starts-field').hidden = format !== 'ffa';
+          root.querySelector('#starts-opt').hidden = format === 'ffa';
+          root.querySelector('#starts-hint').textContent = format === 'ffa'
+            ? 'Players get a reminder 15 minutes before. At start time, post the Room ID on the cup page.'
+            : 'Shown on the cup. Players get a reminder 15 minutes before and you get a ping to press Start.';
           root.querySelector('#settings-slot').innerHTML = hasSettings(game) ? String(settingsPicker(game, format === 'ffa' ? 'ffa' : `${teamSize}v${teamSize}`)) : '';
           readSettings = bindSettingsPicker(root, game);
         };
@@ -474,7 +477,7 @@ async function tournaments(body, redraw) {
               settings: readSettings(),
               teamSize,
               mvpPrizes: teamSize > 1 && num('mvpGhs') > 0 ? { GHS: [Math.round(num('mvpGhs') * 100)], NGN: [Math.round(num('mvpNgn') * 100)] } : undefined,
-              startsAt: format === 'ffa' ? new Date(f.startsAt.value).toISOString() : undefined,
+              startsAt: f.startsAt.value ? new Date(f.startsAt.value).toISOString() : undefined,
             });
             close(); toast('Tournament created'); redraw();
           });

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -23,6 +24,9 @@ type EditTournamentRequest struct {
 	RoundHours  int    `json:"roundHours"`
 	MaxPlayers  int    `json:"maxPlayers"`
 	MembersOnly bool   `json:"membersOnly"`
+	// StartsAt (bracket and league cups, before they start): nil keeps the
+	// time, "" clears it, an RFC 3339 time sets it.
+	StartsAt *string `json:"startsAt,omitempty"`
 }
 
 // validCupSize reports whether n players fits a host cup's format.
@@ -67,10 +71,11 @@ func EditTournament(ctx context.Context, tid, uid string, admin bool, req EditTo
 	var roundHours, maxPlayers, players int
 	var entryFee int64
 	var membersOnly bool
+	var startsAt *time.Time
 	// FOR UPDATE: a player joining at the same moment waits for this edit.
-	err = tx.QueryRow(ctx, `SELECT name, COALESCE(description,''), status, format, COALESCE(host_id,''), round_hours, max_players, entry_fee, members_only,
+	err = tx.QueryRow(ctx, `SELECT name, COALESCE(description,''), status, format, COALESCE(host_id,''), round_hours, max_players, entry_fee, members_only, starts_at,
 		(SELECT COUNT(*) FROM tournament_players p WHERE p.tournament_id = t.id) FROM tournaments t WHERE id = $1 FOR UPDATE`, tid).
-		Scan(&name, &desc, &status, &format, &host, &roundHours, &maxPlayers, &entryFee, &membersOnly, &players)
+		Scan(&name, &desc, &status, &format, &host, &roundHours, &maxPlayers, &entryFee, &membersOnly, &startsAt, &players)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, userErr(404, "Tournament not found")
 	}
@@ -87,7 +92,19 @@ func EditTournament(ctx context.Context, tid, uid string, admin bool, req EditTo
 	sizeChanged := req.MaxPlayers != maxPlayers
 	hoursChanged := req.RoundHours != roundHours
 	membersChanged := req.MembersOnly != membersOnly && host != ""
-	if status != "open" && (sizeChanged || hoursChanged || membersChanged) {
+	newStart, startChanged := startsAt, false
+	if req.StartsAt != nil && format != "ffa" {
+		newStart = nil
+		if *req.StartsAt != "" {
+			t, err := time.Parse(time.RFC3339, *req.StartsAt)
+			if err != nil || t.Before(time.Now().Add(-time.Minute)) || t.After(time.Now().Add(30*24*time.Hour)) {
+				return nil, userErr(400, "Pick a start time in the next 30 days")
+			}
+			newStart = &t
+		}
+		startChanged = (newStart == nil) != (startsAt == nil) || newStart != nil && !newStart.Equal(*startsAt)
+	}
+	if status != "open" && (sizeChanged || hoursChanged || membersChanged || startChanged) {
 		return nil, userErr(409, "The cup has started: only the name and description can change now")
 	}
 	if hoursChanged {
@@ -152,6 +169,17 @@ func EditTournament(ctx context.Context, tid, uid string, admin bool, req EditTo
 			changes = append(changes, "members only")
 		} else {
 			changes = append(changes, "open to everyone")
+		}
+	}
+	if startChanged {
+		if newStart == nil {
+			changes = append(changes, "no set start time")
+		} else {
+			changes = append(changes, "new start time")
+		}
+		// A new time gets its own reminder and start ping.
+		if _, err := tx.Exec(ctx, "UPDATE tournaments SET starts_at = $2, reminded_at = NULL, host_alerted_at = NULL WHERE id = $1", tid, newStart); err != nil {
+			return nil, err
 		}
 	}
 	if len(changes) == 0 {
