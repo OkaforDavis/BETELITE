@@ -2,6 +2,10 @@
 // every deploy installs a new worker and the app shows "New version available".
 const VERSION = '__APP_VERSION__';
 const CACHE = 'crestarena-' + VERSION;
+// File fingerprints stamped by the server ("/js/app.js" → hash). After a
+// deploy only files whose fingerprint changed are downloaded again; the rest
+// are copied from the previous version's cache.
+const HASHES = /*__ASSET_HASHES__*/ {};
 const SHELL = [
   '/',
   '/css/app.css',
@@ -17,12 +21,27 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) =>
-      // Cache what we can; one missing file must not block the update.
-      Promise.allSettled(SHELL.map((url) => cache.add(new Request(url, { cache: 'reload' }))))
-    )
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    const old = await Promise.all((await caches.keys())
+      .filter((k) => k.startsWith('crestarena-') && k !== CACHE).map((k) => caches.open(k)));
+    // Cache what we can; one missing file must not block the update.
+    await Promise.allSettled(SHELL.map(async (url) => {
+      const hash = HASHES[url];
+      if (hash) {
+        for (const c of old) {
+          const hit = await c.match(url);
+          if (hit && hit.headers.get('x-crest-hash') === hash) return cache.put(url, hit);
+        }
+      }
+      const res = await fetch(new Request(url, { cache: 'reload' }));
+      if (!res.ok) throw new Error(url + ' ' + res.status);
+      if (!hash) return cache.put(url, res);
+      const headers = new Headers(res.headers);
+      headers.set('x-crest-hash', hash);
+      return cache.put(url, new Response(await res.blob(), { status: res.status, statusText: res.statusText, headers }));
+    }));
+  })());
   // Do not skipWaiting automatically: the app asks the user first.
 });
 
