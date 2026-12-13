@@ -43,7 +43,7 @@ export async function mountCupChat(el, t) {
         <span class="tiny ellipsis">${m.userId === uid ? 'You' : m.username}</span>${m.host ? html`<span class="tiny brand-text">Host</span>` : ''}</a>`)}</div>
       <div class="chat-list" id="cup-list" aria-live="polite">${listHTML()}</div>
       ${chat.canSend ? html`<form class="chat-form" id="cup-form" autocomplete="off">
-        <input class="input" name="text" maxlength="400" placeholder="Message everyone in the cup…" enterkeyhint="send">
+        <input class="input" name="text" data-keep="cup:${t.id}" maxlength="400" placeholder="Message everyone in the cup…" enterkeyhint="send">
         <button class="btn primary" type="submit" aria-label="Send">${ic('send')}</button></form>`
       : html`<p class="small muted center" style="margin-top:10px">This chat is closed.</p>`}
       <p class="tiny faint" style="margin-top:10px">${ic('shield')} Be respectful. No links or phone numbers. Tap a player to see their profile and message them.</p>

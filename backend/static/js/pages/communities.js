@@ -84,7 +84,7 @@ async function communityPage(view, game, startTab) {
       <div id="pinned">${pinnedHTML()}</div>
       <div class="seg comm-tabs" role="tablist" style="margin-top:16px">${TABS.map(([id, i, label]) => html`<button type="button" role="tab" data-tab="${id}" class="${tab === id ? 'active' : ''}" aria-selected="${tab === id}">${ic(i)}<span>${label}</span></button>`)}</div>
       <div id="tab-body" style="margin-top:14px"></div>
-      <p class="tiny faint" style="margin-top:14px">${ic('shield')} Be respectful. No links, scams or selling accounts. Never share passwords or pay anyone outside CrestArena. Tap a message to reply or report it.</p>
+      <p class="tiny faint" style="margin-top:14px">${ic('shield')} Be respectful. No links, scams or selling accounts. Never share passwords or pay anyone outside CrestArena. Swipe a message left to reply, or tap it for more.</p>
     </div>`);
     view.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; history.replaceState({}, '', `/communities/${game}${tab === 'chat' ? '' : '?tab=' + tab}`); shell(); }));
     bindJoin();
@@ -125,7 +125,7 @@ async function communityPage(view, game, startTab) {
   };
 
   // ── Chat ──
-  const msgHTML = (m) => html`<div class="msg comm-msg ${m.userId === me ? 'me' : ''}" data-msg="${m.id}" tabindex="0" role="button" aria-label="Message from ${m.username}. Tap for options">
+  const msgHTML = (m) => html`<div class="msg comm-msg ${m.userId === me ? 'me' : ''}" data-msg="${m.id}" tabindex="0" role="button" aria-label="Message from ${m.username}. Tap for options, swipe left to reply">
     ${m.userId === me ? '' : html`<div class="row" style="gap:6px"><span data-player="${m.userId}">${avatar(m.username, m.avatarUrl, 'xs')}</span>
       <span class="tiny brand-text" data-player="${m.userId}">${m.username}</span>${m.mod ? html`<span class="badge brand tiny-badge">Mod</span>` : ''}</div>`}
     ${m.reply ? html`<div class="comm-quote"><b>${m.reply.username}</b> ${m.reply.body}</div>` : ''}
@@ -149,7 +149,7 @@ async function communityPage(view, game, startTab) {
       ${!c.joined ? html`<button class="btn primary block" type="button" data-join2 style="margin-top:12px">${ic('plus')} Join to chat</button>`
       : muted ? html`<p class="small warn-text center" style="margin-top:12px">${ic('lock')} A moderator muted you here until ${muted.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. You can still read the chat.</p>`
       : html`<div id="reply-slot">${replyBar()}</div><form class="chat-form" id="comm-form" autocomplete="off">
-          <input class="input" name="text" maxlength="400" placeholder="Message the ${g.short} community…" value="${drafts.get(game) || ''}" enterkeyhint="send">
+          <input class="input" name="text" data-keep="community:${game}" maxlength="400" placeholder="Message the ${g.short} community…" value="${drafts.get(game) || ''}" enterkeyhint="send">
           <button class="btn primary" type="submit" aria-label="Send">${ic('send')}</button></form>`}
     </div>`);
     scrollDown();
@@ -170,7 +170,9 @@ async function communityPage(view, game, startTab) {
       };
     }
     bindReplyBar();
+    bindSwipe(el.querySelector('#comm-list'));
     el.querySelector('#comm-list').addEventListener('click', (e) => {
+      if (swallowClick) return; // the end of a swipe, not a tap
       if (e.target.closest('[data-player]')) return; // name/photo opens the profile
       const row = e.target.closest('[data-msg]');
       const m = row && c.messages.find((x) => x.id === row.dataset.msg);
@@ -181,6 +183,42 @@ async function communityPage(view, game, startTab) {
       const m = c.messages.find((x) => x.id === e.target.closest?.('[data-msg]')?.dataset.msg);
       if (m) messageActions(m);
     });
+  };
+  // Swipe a message to the left to reply (like Telegram). A tap still opens
+  // the options menu. Up/down drags scroll the chat as usual.
+  let swallowClick = false;
+  const bindSwipe = (list) => {
+    let s = null;
+    list.addEventListener('pointerdown', (e) => {
+      if (!c.joined || c.mutedUntil || e.button > 0) return;
+      const row = e.target.closest('[data-msg]');
+      if (row) s = { row, x: e.clientX, y: e.clientY, dx: 0, on: false, id: e.pointerId };
+    });
+    list.addEventListener('pointermove', (e) => {
+      if (!s || e.pointerId !== s.id) return;
+      const dx = e.clientX - s.x, dy = e.clientY - s.y;
+      if (!s.on) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { s = null; return; } // scrolling
+        if (dx > -12) return; // only leftwards
+        s.on = true; s.row.classList.add('swiping');
+        try { s.row.setPointerCapture(e.pointerId); } catch { /* old browser */ }
+      }
+      s.dx = Math.max(-90, Math.min(0, dx));
+      s.row.style.transform = `translateX(${s.dx}px)`;
+      const ready = s.dx <= -60;
+      if (ready && !s.row.classList.contains('swipe-ready')) (window.CrestNative?.haptic ? window.CrestNative.haptic() : navigator.vibrate?.(12));
+      s.row.classList.toggle('swipe-ready', ready);
+    });
+    const end = () => {
+      if (!s) return;
+      const t = s; s = null;
+      if (!t.on) return;
+      swallowClick = true; setTimeout(() => (swallowClick = false), 350);
+      t.row.classList.remove('swiping', 'swipe-ready'); t.row.style.transform = '';
+      if (t.dx <= -60) { const m = c.messages.find((x) => x.id === t.row.dataset.msg); if (m) setReply(m); }
+    };
+    list.addEventListener('pointerup', end);
+    list.addEventListener('pointercancel', end);
   };
   const bindReplyBar = () => view.querySelector('[data-noreply]')?.addEventListener('click', () => setReply(null));
   const setReply = (m) => {

@@ -58,7 +58,7 @@ async function thread(view, other) {
       <div class="card chat-card" style="margin-top:14px">
         <div class="chat-list dm-list" id="dm-list" aria-live="polite">${listHTML()}</div>
         ${t.canSend ? html`<form class="chat-form" id="dm-form" autocomplete="off">
-            <input class="input" name="text" maxlength="400" placeholder="Message ${t.with.username}…" enterkeyhint="send">
+            <input class="input" name="text" data-keep="dm:${other}" maxlength="400" placeholder="Message ${t.with.username}…" enterkeyhint="send">
             <button class="btn primary" type="submit" aria-label="Send">${ic('send')}</button></form>`
           : html`<p class="small muted center" style="margin-top:10px">${t.reason || "You can't message this player."}</p>`}
         <p class="tiny faint" style="margin-top:10px">${ic('shield')} Never share passwords or pay anyone outside CrestArena. Report problems in Help &amp; complaints.</p>
