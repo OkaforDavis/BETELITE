@@ -67,6 +67,9 @@ export const appRequestBattery = () => N?.requestBattery();
 // Allowed to run without battery limits (phones that close background apps leave it alone).
 export const appBatteryOk = () => !N || nativeInfo().battery !== false;
 // How the app's live screen stream is doing (app 1.4.2+): {} when unknown.
+// Full-screen video (app 1.4.3+): turn the phone sideways. False when the app can't.
+export const appSetLandscape = (on) => { try { if (typeof N?.setLandscape !== 'function') return false; N.setLandscape(!!on); return true; } catch { return false; } };
+
 export const appStreamHealth = () => { try { return JSON.parse(N?.streamHealth?.() || '{}'); } catch { return {}; } };
 
 // Go live → Screen inside the app (app 1.2+): the app streams the phone's screen itself.

@@ -41,7 +41,7 @@ export default async function tournamentPage(view, { id, query = {} }) {
     const pct = Math.round((t.playerCount / t.maxPlayers) * 100);
     const ffa = t.format === 'ffa';
     const second = t.format === 'knockout' ? 'bracket' : 'table';
-    const startsAt = ffa && t.startsAt ? new Date(t.startsAt) : null;
+    const startsAt = t.startsAt && (ffa || t.status === 'open') ? new Date(t.startsAt) : null;
     const prizes = tournamentPrizes(t);
     const membersUntil = t.membersOnlyUntil && new Date(t.membersOnlyUntil) > new Date() ? new Date(t.membersOnlyUntil) : null;
     const roundLabel = t.totalRounds ? `Round ${t.currentRound} of ${t.totalRounds}` : `Round ${t.currentRound}`;
@@ -67,7 +67,7 @@ export default async function tournamentPage(view, { id, query = {} }) {
           ${canEdit ? html`<button class="btn ghost sm" id="edit-cup">${ic('edit')} Edit</button>` : ''}</div>
         ${t.description ? html`<p class="small muted" style="margin-top:8px;white-space:pre-line">${t.description}</p>` : ''}
         ${startsAt && t.status !== 'finished' ? html`<div class="notice ${startsAt > new Date() ? '' : 'warn'}" style="margin-top:12px">${ic('clock')}<div class="small"><b>${when(t.startsAt)}</b>${startsAt > new Date()
-          ? html` · starts in <b class="num" data-countdown="${t.startsAt}">${timeLeft(t.startsAt)}</b>` : t.room ? ' · the room is open' : ' · waiting for the host to post the room'}</div></div>` : ''}
+          ? html` · starts in <b class="num" data-countdown="${t.startsAt}">${timeLeft(t.startsAt)}</b>` : !ffa ? ' · starting soon' : t.room ? ' · the room is open' : ' · waiting for the host to post the room'}</div></div>` : ''}
         ${t.settings ? html`<div style="margin-top:12px">${settingsBox(t.game, t.settings, { title: ffa ? 'Room settings' : 'Match settings' })}</div>` : ''}
         <div class="grid-3" style="margin-top:18px">
           <div class="stat"><div class="v num">${t.entryFee ? money(t.entryFee, t.currency) : t.membersOnly ? 'Members' : t.hostId ? 'Free' : '1 entry'}</div><div class="k">Entry</div></div>
@@ -281,6 +281,8 @@ function pickMVP(t, reload) {
 
 // Edit a cup after posting. Prizes, entry, game and format can't change; round
 // length, size and members-only only until the cup starts.
+// ISO time → the value a datetime-local input wants, in the viewer's time zone.
+const localInput = (iso) => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const SIZES = { knockout: [4, 8, 16, 32, 64], swiss: [8, 16, 32], league: [4, 5, 6, 7, 8] };
 function editCup(t, reload) {
   const open = t.status === 'open';
@@ -305,6 +307,9 @@ function editCup(t, reload) {
         ${sizes.length > 1 ? html`<label class="field"><span class="label">Players</span>
           <select class="input" name="maxPlayers">${sizes.map((n) => html`<option value="${n}" ${n === t.maxPlayers ? 'selected' : ''}>${n} players</option>`)}</select>
           ${t.playerCount ? html`<span class="hint">${t.playerCount} joined already</span>` : ''}</label>` : ''}
+        ${t.format !== 'ffa' ? html`<label class="field"><span class="label">Start time <span class="faint">(optional, your local time)</span></span>
+          <input class="input" type="datetime-local" name="startsAt" value="${t.startsAt ? localInput(t.startsAt) : ''}">
+          <span class="hint">Players get a reminder 15 minutes before. Clear it to remove the time.</span></label>` : ''}
         ${hostCup ? html`<label class="check" style="margin-top:14px"><input type="checkbox" name="membersOnly" ${t.membersOnly ? 'checked' : ''}><span>Members only (players with a paid plan)</span></label>` : ''}`
       : html`<p class="small muted" style="margin-top:12px">The cup has started, so only the name and description can change.</p>`}
       <div class="notice" style="margin-top:14px">${ic('lock')}<div class="small">The prize${t.entryFee ? ', entry fee' : ''}, game and format can't be changed after posting. To change those, cancel and post a new cup.</div></div>
@@ -323,6 +328,7 @@ function editCup(t, reload) {
             roundHours: Number(d.get('roundHours') || t.roundHours),
             maxPlayers: Number(d.get('maxPlayers') || t.maxPlayers),
             membersOnly: open && hostCup ? d.get('membersOnly') === 'on' : t.membersOnly,
+            startsAt: open && t.format !== 'ffa' ? (d.get('startsAt') ? new Date(d.get('startsAt')).toISOString() : '') : undefined,
           });
           close();
           toast(changed ? 'Cup updated' : 'Nothing changed');

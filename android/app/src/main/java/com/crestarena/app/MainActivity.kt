@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.webkit.CookieManager
@@ -25,6 +26,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ImageView
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
@@ -139,11 +142,13 @@ class MainActivity : Activity() {
                 fullView = view; fullCallback = callback
                 root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 web.visibility = View.GONE
+                bars(false)
             }
             override fun onHideCustomView() {
                 fullView?.let { root.removeView(it) }
                 fullView = null
                 web.visibility = View.VISIBLE
+                landscape(false); bars(true)
                 fullCallback?.onCustomViewHidden()
             }
         }
@@ -265,6 +270,21 @@ class MainActivity : Activity() {
         val s = splash ?: return
         splash = null
         s.animate().alpha(0f).setDuration(220).withEndAction { root.removeView(s) }.start()
+    }
+
+    /** Full-screen video of a wide stream: turn the phone sideways (off: back to normal). */
+    fun landscape(on: Boolean) {
+        requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    /** Status and navigation bars: hidden in full screen (a swipe shows them for a moment). */
+    private fun bars(show: Boolean) {
+        val c = WindowInsetsControllerCompat(window, window.decorView)
+        if (show) c.show(WindowInsetsCompat.Type.systemBars())
+        else {
+            c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c.hide(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     fun startSafely(i: Intent): Boolean = try {

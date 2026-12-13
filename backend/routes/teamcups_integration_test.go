@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 
@@ -96,7 +97,8 @@ func TestTeamCup(t *testing.T) {
 	// Create: 2 teams of 5, Hardcore Hardpoint to 300, GHS 90 each, MVP GHS 120.
 	cup := map[string]any{"name": "Hardpoint Heroes " + p, "game": "codm", "format": "knockout", "maxPlayers": 2, "teamSize": 5,
 		"settings": map[string]any{"mode": "hardpoint", "scoreLimit": 300, "timeLimit": 10, "map": "Nuketown", "rules": []string{"hardcore"}},
-		"prizes": map[string][]int64{"GHS": {9000}, "NGN": {900000}}, "mvpPrizes": map[string][]int64{"GHS": {12000}, "NGN": {1200000}}}
+		"prizes":   map[string][]int64{"GHS": {9000}, "NGN": {900000}}, "mvpPrizes": map[string][]int64{"GHS": {12000}, "NGN": {1200000}},
+		"startsAt": time.Now().Add(10 * time.Minute).UTC().Format(time.RFC3339)}
 	bad := map[string]any{}
 	for k, v := range cup {
 		bad[k] = v
@@ -119,6 +121,24 @@ func TestTeamCup(t *testing.T) {
 	}
 	code, out = call("s1", "POST", base+"/join", map[string]any{})
 	want("join twice", 409, code, out)
+
+	// Start time: players get the 15-minute reminder once; the admin can clear it.
+	services.RunFFAAutomation(ctx)
+	services.RunFFAAutomation(ctx)
+	var reminders int
+	db.Pool.QueryRow(ctx, "SELECT COUNT(*) FROM notifications WHERE user_id = $1 AND type = 'tournament_start' AND title LIKE '%starts in 15 minutes'", uid("s1")).Scan(&reminders)
+	if reminders != 1 {
+		t.Fatalf("15-minute reminders for s1: %d", reminders)
+	}
+	code, out = call("admin", "POST", base+"/edit", map[string]any{"name": cup["name"], "roundHours": 24, "maxPlayers": 2, "startsAt": "2001-01-01T00:00:00Z"})
+	want("start time in the past", 400, code, out)
+	code, out = call("admin", "POST", base+"/edit", map[string]any{"name": cup["name"], "roundHours": 24, "maxPlayers": 2, "startsAt": ""})
+	ok("clear start time", code, out)
+	var cleared bool
+	db.Pool.QueryRow(ctx, "SELECT starts_at IS NULL AND reminded_at IS NULL FROM tournaments WHERE id = $1", tid).Scan(&cleared)
+	if !cleared {
+		t.Fatal("start time not cleared")
+	}
 	code, out = call("noname", "POST", base+"/join", map[string]any{})
 	want("no game name", 400, code, out)
 	code, out = call("a1", "GET", base, nil)

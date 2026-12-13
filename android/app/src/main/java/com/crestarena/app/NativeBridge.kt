@@ -87,6 +87,10 @@ class NativeBridge(private val a: MainActivity) {
     fun haptic() = ui.execute { a.web.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
 
     /** Number on the app icon (Honor/Huawei launchers; others show notification dots). */
+    /** Full-screen video: true turns the phone to landscape, false lets it turn freely again. */
+    @JavascriptInterface
+    fun setLandscape(on: Boolean) = ui.execute { a.landscape(on) }
+
     @JavascriptInterface
     fun setBadge(n: Int) = Badge.set(a, n)
 

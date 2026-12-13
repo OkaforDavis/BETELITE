@@ -452,7 +452,12 @@ func SetupAdminRoutes(api fiber.Router) {
 			if err != nil {
 				return fail(c, err)
 			}
-			req.Settings, req.StartsAt = s, nil
+			req.Settings = s
+			// Optional for bracket and league cups: shown on the cup and used
+			// for the 15-minute reminder. The admin still starts the cup.
+			if req.StartsAt != nil && (req.StartsAt.Before(time.Now().Add(-time.Minute)) || req.StartsAt.After(time.Now().Add(30*24*time.Hour))) {
+				return utils.SendError(c, 400, "Pick a start time in the next 30 days")
+			}
 		}
 		if req.Currency != "GHS" {
 			req.Currency = "NGN"

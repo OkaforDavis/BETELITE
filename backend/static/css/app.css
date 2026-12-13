@@ -462,6 +462,17 @@ button.list-row:active { background: var(--surface-2); }
 .video-wrap .facecam { position: absolute; right: 3%; bottom: 5%; width: 22%; min-width: 72px; max-width: 200px; height: auto; aspect-ratio: 1; object-fit: cover;
   border-radius: 50%; border: 2px solid var(--brand); box-shadow: 0 6px 20px rgba(0,0,0,.5); background: #000; }
 .video-wrap .facecam[hidden] { display: none; }
+/* Viewer buttons: Fit / Fill (full screen only) and full screen */
+.video-wrap { touch-action: manipulation; }
+.vctl { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 8px; z-index: 2; }
+.vbtn { height: 36px; min-width: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.55);
+  color: #fff; font: 600 13px/1 inherit; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.vbtn svg { width: 18px; height: 18px; }
+.vbtn[data-fit] { display: none; }
+.video-wrap.full .vbtn[data-fit] { display: inline-flex; }
+.video-wrap.full { aspect-ratio: auto !important; max-height: none; width: 100%; height: 100%; border-radius: 0; }
+.video-wrap.full.fill #video { object-fit: cover; }
+.video-wrap.full .vctl { left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); }
 /* Streaming from the Android app: status panel instead of the video */
 .video-wrap:has(.app-live) { aspect-ratio: auto; background: var(--surface-2, var(--surface)); border: 1px solid var(--line); }
 .app-live { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 28px 18px; }
