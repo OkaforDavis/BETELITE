@@ -2,15 +2,20 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io/fs"
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/compress"
 	"github.com/gofiber/fiber/v2/middleware/proxy"
 	"github.com/gofiber/fiber/v2/middleware/recover"
 	"github.com/gofiber/websocket/v2"
@@ -49,6 +54,16 @@ func main() {
 	app.Use(recover.New())
 	app.Use(middleware.Cors())
 	app.Use(securityHeaders)
+	// gzip/brotli for pages, code, styles and API replies (about 70% smaller,
+	// byte-for-byte the same once unpacked). Pictures and videos are already
+	// compressed and are skipped. Not for the WebSocket or the Firebase proxy.
+	app.Use(compress.New(compress.Config{
+		Level: compress.LevelBestSpeed,
+		Next: func(c *fiber.Ctx) bool {
+			p := c.Path()
+			return strings.HasPrefix(p, "/ws") || strings.HasPrefix(p, "/__/")
+		},
+	}))
 
 	// WebSocket hub: live lobby, match updates, chat and in-app notifications.
 	hub := ws.NewHub()
@@ -168,6 +183,31 @@ func securityHeaders(c *fiber.Ctx) error {
 	return c.Next()
 }
 
+// assetHashes fingerprints the app's files (JSON: "/js/app.js" → hash) for the
+// service worker, so after a deploy browsers download only the files that
+// changed instead of the whole app again.
+func assetHashes() string {
+	out := map[string]string{}
+	for _, dir := range []string{"js", "css", "icons", "legal"} {
+		filepath.WalkDir(filepath.Join("static", dir), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			if b, err := os.ReadFile(p); err == nil {
+				sum := sha256.Sum256(b)
+				out["/"+filepath.ToSlash(strings.TrimPrefix(p, "static"+string(filepath.Separator)))] = hex.EncodeToString(sum[:6])
+			}
+			return nil
+		})
+	}
+	if b, err := os.ReadFile("static/manifest.json"); err == nil {
+		sum := sha256.Sum256(b)
+		out["/manifest.json"] = hex.EncodeToString(sum[:6])
+	}
+	j, _ := json.Marshal(out)
+	return string(j)
+}
+
 // setupStatic serves the PWA. index.html and sw.js get the build version
 // stamped in (so each deploy installs a fresh service worker) and are never
 // cached; code and styles are revalidated on every load.
@@ -179,7 +219,8 @@ func setupStatic(app *fiber.App) {
 			log.Printf("[WARN] static/%s missing: %v", f, err)
 			continue
 		}
-		versioned[f] = strings.NewReplacer("__APP_VERSION__", config.Cfg.AppVersion, "__AUTH_DOMAIN__", config.Cfg.FirebaseAuthDomain).Replace(string(b))
+		versioned[f] = strings.NewReplacer("__APP_VERSION__", config.Cfg.AppVersion, "__AUTH_DOMAIN__", config.Cfg.FirebaseAuthDomain,
+			"/*__ASSET_HASHES__*/ {}", assetHashes()).Replace(string(b))
 	}
 	serve := func(name, ctype string) fiber.Handler {
 		return func(c *fiber.Ctx) error {
