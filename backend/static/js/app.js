@@ -79,6 +79,13 @@ const TABS = [
   ['wallet', '/wallet', 'wallet', 'Wallet'],
   ['profile', '/profile', 'user', 'Profile'],
 ];
+// Extra links in the computer sidebar (phones reach these from Home and Profile).
+const SIDE = [
+  ['/communities', 'users', 'Communities'],
+  ['/watch', 'tv', 'Live'],
+  ['/clips', 'image', 'Clips'],
+  ['/messages', 'chat', 'Messages'],
+];
 
 function mountShell() {
   if (shellMounted) return;
@@ -95,13 +102,16 @@ function mountShell() {
       <main id="view" tabindex="-1"></main>
       <nav class="tabbar" aria-label="Main">
         ${TABS.map(([key, href, ico, label]) => html`<a class="tab" href="${href}" data-tab="${key}">${ic(ico)}<span>${label}</span>${key === 'play' ? html`<i class="dot" hidden></i>` : ''}</a>`)}
+        <span class="side-label">More</span>
+        ${SIDE.map(([href, ico, label]) => html`<a class="tab side-only" href="${href}" data-side="${href}">${ic(ico)}<span>${label}</span></a>`)}
       </nav>
     </div>`);
 
   onRouteChange((tab) => {
     sendPresence();
+    const side = SIDE.find(([href]) => location.pathname.startsWith(href))?.[0];
     document.querySelectorAll('.tab').forEach((t) => {
-      const on = t.dataset.tab === tab;
+      const on = side ? t.dataset.side === side : t.dataset.tab === tab;
       t.classList.toggle('active', on);
       if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
     });

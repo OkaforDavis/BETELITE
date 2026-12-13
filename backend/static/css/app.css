@@ -118,6 +118,7 @@ html.holiday-ngindependence .tab.active::before { background: linear-gradient(90
   content: ''; position: absolute; top: 0; width: 28px; height: 3px; border-radius: 0 0 3px 3px; background: var(--brand);
   box-shadow: 0 0 12px var(--brand);
 }
+.tabbar .side-only, .side-label { display: none; }
 .tab .dot { position: absolute; top: 10px; left: calc(50% + 8px); width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
 
 /* ── Type ───────────────────────────────────────────────── */
@@ -963,3 +964,39 @@ img { -webkit-user-drag: none; }
 .icon-btn.sm { width: 32px; height: 32px; border-radius: 9px; }
 .icon-btn.sm svg { width: 18px; height: 18px; }
 .team-card.mine { border-color: var(--brand-line); }
+
+/* ── Computer screens ───────────────────────────────────────
+   Phones keep the bottom tabs. From 1024px wide the tabs become a left
+   sidebar, pages get wider, and cup cards sit in a grid. */
+@media (min-width: 1024px) {
+  :root { --side-w: 232px; }
+  .app { max-width: none; padding-left: var(--side-w); }
+  .appbar { margin-left: calc(-1 * var(--side-w)); padding-inline: 28px; }
+  .appbar .brand { height: 26px; }
+  .tabbar {
+    left: 0; top: calc(var(--appbar-h) + var(--safe-top)); bottom: 0; transform: none;
+    width: var(--side-w); max-width: none; height: auto; padding: 18px 14px;
+    display: flex; flex-direction: column; gap: 4px;
+    border-top: 0; border-right: 1px solid var(--line); background: rgba(10, 15, 25, 0.6);
+  }
+  .tab { flex-direction: row; justify-content: flex-start; gap: 14px; height: 48px; padding: 0 16px; border-radius: 12px; font: 600 15px/1 var(--font); color: var(--text-2); }
+  .tab svg { width: 22px; height: 22px; }
+  .tab:hover { background: rgba(255, 255, 255, 0.04); color: var(--text); }
+  .tab.active { background: var(--brand-soft); color: var(--brand); }
+  .tab.active::before { top: 12px; bottom: 12px; left: 0; width: 3px; height: auto; border-radius: 0 3px 3px 0; }
+  .tab .dot { top: 12px; left: 34px; }
+  .page { max-width: 1120px; margin: 0 auto; padding: 28px 36px 56px; }
+  .h1 { font-size: 34px; }
+  /* Cup lists: a grid of cards instead of one long column. */
+  .stack:has(> .tcard) { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; align-items: start; }
+  .stack:has(> .tcard) > * + * { margin-top: 0; }
+  /* Big cover pictures: a wide banner instead of a full 16:9 block. */
+  .page .card.pad-lg > .cup-cover { aspect-ratio: auto; height: 260px; }
+  .tabbar .side-only { display: flex; }
+  .side-label { display: block; margin: 18px 16px 6px; font: 700 11px/1 var(--font); letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); }
+  .video-wrap { max-height: 72vh; }
+  .sheet { max-width: 560px; }
+}
+@media (min-width: 1440px) {
+  .page { max-width: 1240px; }
+}
