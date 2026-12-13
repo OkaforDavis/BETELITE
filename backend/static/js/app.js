@@ -11,6 +11,7 @@ import { captureInvite, applyPendingInvite, pendingInvite } from './invite.js';
 import { renderLanding } from './landing.js';
 import { rememberNext, restoreNext, deepLink, nextNotice, setNextName } from './next.js';
 import { API_BASE } from './api.js';
+import './typing.js';
 import { sk } from './skeletons.js';
 import { render as rerender } from './router.js';
 import { installPullToRefresh } from './pull.js';

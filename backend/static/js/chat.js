@@ -77,7 +77,7 @@ function render(el, id) {
 
     ${chat.canSend ? html`<div class="chips" style="margin-top:10px">${QUICK.map((q) => html`<button class="chip" type="button" data-quick="${q}">${q}</button>`)}</div>
       <form class="chat-form" id="chat-form" autocomplete="off">
-        <input class="input" name="text" maxlength="300" placeholder="Message ${opp.name}…" value="${drafts.get(id) || ''}" enterkeyhint="send">
+        <input class="input" name="text" data-keep="match:${id}" maxlength="300" placeholder="Message ${opp.name}…" value="${drafts.get(id) || ''}" enterkeyhint="send">
         <button class="btn primary" type="submit" aria-label="Send">${ic('send')}</button>
       </form>`
     : player ? html`<p class="small muted center" style="margin-top:10px">This chat is closed because the match has finished.</p>` : ''}

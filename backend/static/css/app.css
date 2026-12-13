@@ -951,7 +951,13 @@ img { -webkit-user-drag: none; }
 .comm-tabs button svg { width: 18px; height: 18px; }
 @media (max-width: 380px) { .comm-tabs button span { display: none; } }
 .comm-list { max-height: min(58vh, 520px); min-height: 220px; margin-top: 0; }
-.comm-msg { cursor: pointer; }
+.comm-msg { cursor: pointer; position: relative; touch-action: pan-y; transition: transform .2s var(--ease); }
+.comm-msg.swiping { transition: none; user-select: none; -webkit-user-select: none; }
+/* Swipe-to-reply arrow, shown beside the message as it slides left */
+.comm-msg::after { content: '↩'; position: absolute; right: -34px; top: 50%; transform: translateY(-50%) scale(.6); width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; font: 700 15px/1 var(--font); color: var(--brand); background: var(--brand-soft); opacity: 0; transition: opacity .15s, transform .15s; pointer-events: none; }
+.comm-msg.swiping::after { opacity: .5; }
+.comm-msg.swipe-ready::after { opacity: 1; transform: translateY(-50%) scale(1); }
 .comm-msg:focus-visible .bubble { outline: 2px solid var(--brand); outline-offset: 2px; }
 .comm-quote { font-size: 12px; color: var(--text-2); padding: 5px 9px; border-left: 3px solid var(--gc, var(--brand)); background: var(--surface-2); border-radius: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comm-quote b { color: var(--text); margin-right: 4px; }

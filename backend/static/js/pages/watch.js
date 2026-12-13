@@ -102,7 +102,7 @@ async function room(view, id) {
       <button class="btn danger sm" id="end" hidden>End stream</button></div>
     <div class="card" style="margin-top:16px;padding:0"><div class="chat" id="chat" aria-live="polite"></div>
       ${isMember() ? html`<form id="say" class="row" style="padding:10px;border-top:1px solid var(--line)">
-        <input class="input grow" name="m" maxlength="300" placeholder="Say something nice…" autocomplete="off" aria-label="Chat message">
+        <input class="input grow" name="m" data-keep="live:${id}" maxlength="300" placeholder="Say something nice…" autocomplete="off" aria-label="Chat message">
         <button class="icon-btn" aria-label="Send">${ic('send')}</button></form>`
       : html`<a class="row small" href="/membership" style="gap:8px;padding:12px;border-top:1px solid var(--line);color:inherit">${ic('sparkles')}<span class="grow">Chat is for members. <b class="brand-text">Get a plan</b> to join in.</span>${ic('chevronRight')}</a>`}</div>
   </div>`);
