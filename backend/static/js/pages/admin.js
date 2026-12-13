@@ -382,6 +382,7 @@ async function tournaments(body, redraw) {
         <div id="settings-slot"></div>
         <label class="field" id="starts-field"><span class="label">Start time (your local time)<span id="starts-opt"> · optional</span></span><input class="input" type="datetime-local" name="startsAt">
           <span class="hint" id="starts-hint"></span></label>
+        <label class="check" id="checkin-field" style="margin-top:10px"><input type="checkbox" name="checkin" checked><span>Players must check in (30 minutes before the start). No-shows lose their spot to the waitlist.</span></label>
         <div class="grid-2" style="margin-top:14px">
           <label class="field"><span class="label" id="max-label">Players</span><select class="select" name="max"><option>4</option><option selected>8</option><option>16</option><option>32</option><option>64</option></select></label>
           <label class="field" style="margin-top:0" id="hours-field"><span class="label">Hours per round</span><input class="input num" name="hours" inputmode="numeric" value="24"></label></div>
@@ -442,7 +443,8 @@ async function tournaments(body, redraw) {
           root.querySelector('#starts-opt').hidden = format === 'ffa';
           root.querySelector('#starts-hint').textContent = format === 'ffa'
             ? 'Players get a reminder 15 minutes before. At start time, post the Room ID on the cup page.'
-            : 'Shown on the cup. Players get a reminder 15 minutes before and you get a ping to press Start.';
+            : 'The cup waits for this time, then starts by itself. Players get a countdown each day and a reminder 15 minutes before.';
+          root.querySelector('#checkin-field').hidden = format === 'ffa';
           root.querySelector('#settings-slot').innerHTML = hasSettings(game) ? String(settingsPicker(game, format === 'ffa' ? 'ffa' : `${teamSize}v${teamSize}`)) : '';
           readSettings = bindSettingsPicker(root, game);
         };
@@ -478,6 +480,7 @@ async function tournaments(body, redraw) {
               teamSize,
               mvpPrizes: teamSize > 1 && num('mvpGhs') > 0 ? { GHS: [Math.round(num('mvpGhs') * 100)], NGN: [Math.round(num('mvpNgn') * 100)] } : undefined,
               startsAt: f.startsAt.value ? new Date(f.startsAt.value).toISOString() : undefined,
+              checkin: format !== 'ffa' && !!f.startsAt.value && f.checkin.checked,
             });
             close(); toast('Tournament created'); redraw();
           });
@@ -813,9 +816,8 @@ async function manageCup(t, redraw) {
       <div class="grid-2" style="margin-top:8px"><label class="field" style="margin-top:0"><span class="label">₵ (1st, 2nd, …)</span><input class="input" name="ghs" value="${(t.fixedPrizes.GHS || []).map((x) => x / 100).join(', ')}"></label>
       <label class="field" style="margin-top:0"><span class="label">₦ (1st, 2nd, …)</span><input class="input" name="ngn" value="${(t.fixedPrizes.NGN || []).map((x) => x / 100).join(', ')}"></label></div>
       <button class="btn secondary block" style="margin-top:10px">Save prizes</button></form>` : ''}
-    <div class="h3" style="margin-top:16px">Players</div>
-    <div class="list" style="margin-top:8px">${players.length ? players.map((p) => html`<div class="list-row"><a class="grow" href="/admin/users/${p.userId}" style="color:inherit">${p.username}<div class="tiny faint">${p.gamertag}</div></a>
-      <button class="btn danger sm" data-rm="${p.userId}" data-name="${p.username}">${t.status === 'open' ? 'Remove' : 'Disqualify'}</button></div>`) : html`<div class="list-row muted small">No players yet</div>`}</div>`), {
+    <button class="btn secondary block" id="mc-roster" style="margin-top:16px">${ic('users')} Players, check-in &amp; waitlist (${players.length})</button>
+    <p class="hint">See when each player was last online, and replace or remove them. Change the date with Edit on the cup page.</p>`), {
     label: 'Manage cup',
     onMount(root, close) {
       root.querySelector('#mc-start')?.addEventListener('click', async (e) => {
@@ -828,16 +830,7 @@ async function manageCup(t, redraw) {
         const list = (v) => v.split(',').map((x) => Math.round(parseFloat(x) * 100)).filter((x) => x > 0);
         busy(pf.querySelector('button'), async () => { await post(`/admin/tournaments/${t.id}/prizes`, { GHS: list(pf.ghs.value), NGN: list(pf.ngn.value) }); toast('Prizes saved'); redraw(); });
       };
-      root.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => {
-        sheet(String(html`${sheetHead(`${t.status === 'open' ? 'Remove' : 'Disqualify'} ${b.dataset.name}?`, t.status === 'open' ? 'They leave the cup (any entry fee is refunded)' : 'Their unfinished matches go to their opponents')}
-          <form id="rm"><label class="field"><span class="label">Reason <span class="faint">(the player sees it)</span></span><input class="input" name="reason" maxlength="200" required></label>
-          <div class="sheet-actions"><button class="btn danger block">Confirm</button></div></form>`), {
-          label: 'Remove player',
-          onMount(r2, close2) {
-            r2.querySelector('#rm').onsubmit = (e) => { e.preventDefault(); busy(e.target.querySelector('button'), async () => { await post(`/admin/tournaments/${t.id}/remove`, { userId: b.dataset.rm, reason: new FormData(e.target).get('reason') }); close2(); close(); toast('Done'); redraw(); }); };
-          },
-        });
-      }));
+      root.querySelector('#mc-roster').onclick = async () => { close(); const { rosterSheet } = await import('./tournament.js'); rosterSheet(t, redraw); };
     },
   });
 }

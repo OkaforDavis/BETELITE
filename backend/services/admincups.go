@@ -87,6 +87,9 @@ func RemoveCupPlayer(ctx context.Context, adminID, tid, uid, reason string) erro
 		if err := tx.Commit(ctx); err != nil {
 			return err
 		}
+		if status == "open" {
+			defer PromoteWaitlist(context.Background(), tid) // next in line takes the spot
+		}
 	case status == "active":
 		rows, err := db.Pool.Query(ctx, `SELECT id, home_id, COALESCE(away_id,'') FROM matches WHERE tournament_id = $1
 			AND status IN ('ready','submitted','disputed','review') AND (home_id = $2 OR away_id = $2)`, tid, uid)

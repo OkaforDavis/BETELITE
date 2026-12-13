@@ -27,6 +27,7 @@ type EditTournamentRequest struct {
 	// StartsAt (bracket and league cups, before they start): nil keeps the
 	// time, "" clears it, an RFC 3339 time sets it.
 	StartsAt *string `json:"startsAt,omitempty"`
+	Checkin  *bool   `json:"checkin,omitempty"` // bracket and league cups: players must check in
 }
 
 // validCupSize reports whether n players fits a host cup's format.
@@ -180,6 +181,19 @@ func EditTournament(ctx context.Context, tid, uid string, admin bool, req EditTo
 		// A new time gets its own reminder and start ping.
 		if _, err := tx.Exec(ctx, "UPDATE tournaments SET starts_at = $2, reminded_at = NULL, host_alerted_at = NULL WHERE id = $1", tid, newStart); err != nil {
 			return nil, err
+		}
+	}
+	if req.Checkin != nil && format != "ffa" && status == "open" {
+		tag, err := tx.Exec(ctx, "UPDATE tournaments SET checkin = $2 WHERE id = $1 AND checkin <> $2", tid, *req.Checkin)
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() > 0 {
+			if *req.Checkin {
+				changes = append(changes, "check-in before the start")
+			} else {
+				changes = append(changes, "no check-in needed")
+			}
 		}
 	}
 	if len(changes) == 0 {

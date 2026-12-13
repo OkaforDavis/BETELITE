@@ -64,6 +64,7 @@ func runAutomation(hub *ws.Hub, cfg AutomationConfig) {
 	cleanupStaleChallenges(ctx, hub, cfg.ChallengeExpireDuration)
 	ExpireUnfilledCups(ctx)
 	remindFFACups(ctx)
+	runCupSchedule(ctx)
 	weeklyClipWinner(ctx)
 	purgeOldClips(ctx)
 	purgeOldSocial(ctx)

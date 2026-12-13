@@ -59,12 +59,17 @@ type tournamentView struct {
 	SettingsSummary  string                  `json:"settingsSummary,omitempty"`
 	StartsAt         *time.Time              `json:"startsAt,omitempty"` // Free-for-All: when the room opens
 	CreatedBy        string                  `json:"-"`
-	Room             *services.CupRoom       `json:"room,omitempty"`      // Free-for-All: players and host only
-	CanManage        bool                    `json:"canManage,omitempty"` // may post the room / the result
-	FFA              *services.FFAState      `json:"ffa,omitempty"`       // Free-for-All: room host and result reports
-	HasResult        bool                    `json:"hasResult,omitempty"` // a final scoreboard was uploaded
-	TeamSize         int                     `json:"teamSize,omitempty"`  // team cups: players per team (counts are teams)
-	Teams            *services.TeamCupState  `json:"teams,omitempty"`     // team cups: teams, solo pool, MVP
+	Room             *services.CupRoom       `json:"room,omitempty"`          // Free-for-All: players and host only
+	CanManage        bool                    `json:"canManage,omitempty"`     // may post the room / the result
+	FFA              *services.FFAState      `json:"ffa,omitempty"`           // Free-for-All: room host and result reports
+	HasResult        bool                    `json:"hasResult,omitempty"`     // a final scoreboard was uploaded
+	TeamSize         int                     `json:"teamSize,omitempty"`      // team cups: players per team (counts are teams)
+	Teams            *services.TeamCupState  `json:"teams,omitempty"`         // team cups: teams, solo pool, MVP
+	Checkin          bool                    `json:"checkin,omitempty"`       // players check in the 30 minutes before the start
+	CheckedIn        bool                    `json:"checkedIn,omitempty"`     // I (or my captain) checked in
+	WaitlistPos      int                     `json:"waitlistPos,omitempty"`   // my place in the waitlist (1 = next)
+	WaitlistCount    int                     `json:"waitlistCount,omitempty"` // how many are waiting
+	CanWaitlist      bool                    `json:"canWaitlist,omitempty"`   // a full cup that takes a waitlist
 }
 
 const tournamentSelect = `SELECT t.id, t.name, t.game, t.format, COALESCE(t.icon,''), t.entry_fee, t.currency, t.max_players,
@@ -73,7 +78,7 @@ const tournamentSelect = `SELECT t.id, t.name, t.game, t.format, COALESCE(t.icon
 	COALESCE(t.winner_id,''), t.created_at, t.started_at, t.prizes, t.members_only_until, t.early_tier, t.free_seats,
 	(SELECT COUNT(*) FROM tournament_players p WHERE p.tournament_id = t.id AND p.free_entry),
 	COALESCE(t.host_id,''), COALESCE((SELECT username FROM users h WHERE h.id = t.host_id),''), t.host_pool, t.host_fee, t.fill_deadline, t.members_only, COALESCE(t.description,''), COALESCE(t.cover_url,''),
-	t.settings, t.starts_at, COALESCE(t.created_by,''), EXISTS(SELECT 1 FROM tournament_results r WHERE r.tournament_id = t.id), t.team_size FROM tournaments t`
+	t.settings, t.starts_at, COALESCE(t.created_by,''), EXISTS(SELECT 1 FROM tournament_results r WHERE r.tournament_id = t.id), t.team_size, t.checkin FROM tournaments t`
 
 func scanTournament(row pgx.Row) (*tournamentView, error) {
 	var t tournamentView
@@ -82,7 +87,7 @@ func scanTournament(row pgx.Row) (*tournamentView, error) {
 	if err := row.Scan(&t.ID, &t.Name, &t.Game, &t.Format, &t.Icon, &t.EntryFee, &t.Currency, &t.MaxPlayers, &t.PlayerCount,
 		&t.Status, &t.CurrentRound, &t.RoundHours, &split, &seed, &t.Joined, &t.WinnerID, &t.CreatedAt, &t.StartedAt, &fixed, &t.MembersOnlyUntil,
 		&t.EarlyTier, &t.FreeSeats, &t.FreeTaken, &t.HostID, &t.HostName, &t.HostPool, &t.HostFee, &t.FillDeadline, &t.MembersOnly, &t.Description, &t.CoverURL,
-		&settings, &t.StartsAt, &t.CreatedBy, &t.HasResult, &t.TeamSize); err != nil {
+		&settings, &t.StartsAt, &t.CreatedBy, &t.HasResult, &t.TeamSize, &t.Checkin); err != nil {
 		return nil, err
 	}
 	t.Settings = services.ParseSettings(settings)
@@ -313,6 +318,18 @@ func SetupTournamentRoutes(api fiber.Router) {
 				return fail(c, err)
 			}
 		}
+		uid := middleware.GetUID(c)
+		db.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tournament_players p WHERE p.tournament_id = $1 AND p.checked_in_at IS NOT NULL AND (p.user_id = $2
+			OR p.user_id = (SELECT captain_id FROM tournament_team_players x WHERE x.tournament_id = $1 AND x.user_id = $2))),
+			(SELECT COUNT(*) FROM tournament_waitlist w WHERE w.tournament_id = $1),
+			COALESCE((SELECT n FROM (SELECT user_id, ROW_NUMBER() OVER (ORDER BY joined_at) n FROM tournament_waitlist WHERE tournament_id = $1) q WHERE q.user_id = $2), 0)`,
+			t.ID, uid).Scan(&t.CheckedIn, &t.WaitlistCount, &t.WaitlistPos)
+		if t.WaitlistPos > 0 {
+			var in bool
+			db.Pool.QueryRow(ctx, "SELECT checked_in_at IS NOT NULL FROM tournament_waitlist WHERE tournament_id = $1 AND user_id = $2", t.ID, uid).Scan(&in)
+			t.CheckedIn = in
+		}
+		t.CanWaitlist = t.PlayerCount >= t.MaxPlayers && services.WaitlistOK(ctx, db.Pool, t.ID)
 		var sponsor *services.Sponsor
 		// Host cups and CrestArena's own cups (e.g. the End-of-Month Platter) can both have a sponsor.
 		sponsor = services.GetSponsor(ctx, t.ID, (t.HostID != "" && t.HostID == middleware.GetUID(c)) || middleware.HasPerm(c, services.PermCups))
@@ -443,6 +460,9 @@ func SetupTournamentRoutes(api fiber.Router) {
 			if err != nil {
 				return fail(c, err)
 			}
+			if started && services.CupWaitsForStart(ctx, tx, tid) {
+				started = false // full, but it has a start time: it starts then
+			}
 			if started {
 				if err := services.StartTournament(ctx, tx, tid); err != nil {
 					return fail(c, err)
@@ -466,7 +486,10 @@ func SetupTournamentRoutes(api fiber.Router) {
 		if joined {
 			return utils.SendError(c, 409, "You're already registered")
 		}
-		if count >= maxPlayers {
+		// A full cup without an entry fee takes a waitlist: same checks as
+		// joining, then the player waits for a spot instead.
+		waitlist := count >= maxPlayers
+		if waitlist && !services.WaitlistOK(ctx, tx, tid) {
 			return utils.SendError(c, 409, "This tournament is full")
 		}
 		isFree := false
@@ -504,7 +527,7 @@ func SetupTournamentRoutes(api fiber.Router) {
 				return utils.SendError(c, 403, who+" early sign-up for this tournament. It opens to everyone "+membersUntil.Format("2 Jan, 15:04")+" (GMT).")
 			}
 			isFree = usage.Tier == services.FreeTier
-			if isFree && freeSeats != nil && freeTaken >= *freeSeats {
+			if isFree && freeSeats != nil && freeTaken >= *freeSeats && !waitlist { // the waitlist re-checks when a spot opens
 				return utils.SendError(c, 403, "The free spots in this tournament are taken. Members can still join while seats are open.")
 			}
 			if usage.Left <= 0 {
@@ -530,10 +553,20 @@ func SetupTournamentRoutes(api fiber.Router) {
 				return fail(c, err)
 			}
 		}
+		if waitlist {
+			if err := services.JoinWaitlist(ctx, tx, tid, uid); err != nil {
+				return fail(c, err)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return fail(c, err)
+			}
+			return utils.SendSuccess(c, fiber.Map{"waitlisted": true})
+		}
 		if _, err := tx.Exec(ctx, "INSERT INTO tournament_players (tournament_id, user_id, free_entry) VALUES ($1,$2,$3)", tid, uid, isFree); err != nil {
 			return fail(c, err)
 		}
-		started := count+1 == maxPlayers
+		tx.Exec(ctx, "DELETE FROM tournament_waitlist WHERE tournament_id = $1 AND user_id = $2", tid, uid)
+		started := count+1 == maxPlayers && !services.CupWaitsForStart(ctx, tx, tid)
 		if started {
 			if err := services.StartTournament(ctx, tx, tid); err != nil {
 				return fail(c, err)
@@ -592,7 +625,35 @@ func SetupTournamentRoutes(api fiber.Router) {
 		if err := tx.Commit(ctx); err != nil {
 			return fail(c, err)
 		}
+		services.PromoteWaitlist(context.Background(), tid) // the next in line takes the spot
 		return utils.SendSuccess(c, fiber.Map{})
+	})
+
+	// "I'm here": check in during the 30 minutes before a scheduled cup.
+	tr.Post("/:id/checkin", func(c *fiber.Ctx) error {
+		if err := services.CheckIn(c.Context(), c.Params("id"), middleware.GetUID(c)); err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{})
+	})
+	tr.Post("/:id/waitlist/leave", func(c *fiber.Ctx) error {
+		if err := services.LeaveWaitlist(c.Context(), c.Params("id"), middleware.GetUID(c)); err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{})
+	})
+	// Players and waitlist with last-online and check-in (admins and the host).
+	tr.Get("/:id/roster", func(c *fiber.Ctx) error {
+		var host string
+		db.Pool.QueryRow(c.Context(), "SELECT COALESCE(host_id,'') FROM tournaments WHERE id = $1", c.Params("id")).Scan(&host)
+		if !services.CanManageCup(host, middleware.GetUID(c), middleware.HasPerm(c, services.PermCups)) {
+			return utils.SendError(c, 403, "Only the host or an admin can see this")
+		}
+		players, waitlist, err := services.CupRoster(c.Context(), c.Params("id"))
+		if err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"players": players, "waitlist": waitlist})
 	})
 }
 
@@ -610,6 +671,11 @@ func notifyTournamentEdit(tid, editor, what string) {
 	for _, id := range ids {
 		services.Notify(id, "tournament_update", "Cup updated: "+name, "Changed: "+what+". Prizes stay the same.", "/tournaments/"+tid, map[string]any{"tournamentId": tid})
 	}
+}
+
+func init() {
+	// The scheduler starts cups at their start time; the start alerts live here.
+	services.OnCupStarted = func(tid, name string) { go notifyTournamentStart(tid, name) }
 }
 
 func notifyTournamentStart(tid, name string) {

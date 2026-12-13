@@ -170,6 +170,19 @@ func setupAdminTools(admin fiber.Router) {
 		}
 		return utils.SendSuccess(c, fiber.Map{})
 	})
+	admin.Post("/tournaments/:id/replace", cups, func(c *fiber.Ctx) error {
+		var in struct {
+			UserID string `json:"userId"`
+			With   string `json:"with"` // username or user ID of the new player
+			Reason string `json:"reason"`
+		}
+		c.BodyParser(&in)
+		name, err := services.ReplaceCupPlayer(c.Context(), middleware.GetUID(c), c.Params("id"), in.UserID, in.With, in.Reason)
+		if err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"username": name})
+	})
 	admin.Post("/tournaments/:id/prizes", cups, func(c *fiber.Ctx) error {
 		var in services.FixedPrizes
 		if err := c.BodyParser(&in); err != nil {

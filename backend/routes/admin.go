@@ -418,7 +418,8 @@ func SetupAdminRoutes(api fiber.Router) {
 			EarlyTier  string                  `json:"earlyTier"`  // "pro" (any plan) or "elite"
 			FreeSeats  *int                    `json:"freeSeats"`  // max free-plan seats; default 25%
 			Settings   *services.MatchSettings `json:"settings"`   // room settings (CODM)
-			StartsAt   *time.Time              `json:"startsAt"`   // Free-for-All cups: when the room opens
+			StartsAt   *time.Time              `json:"startsAt"`   // when it starts (required for Free-for-All)
+			Checkin    bool                    `json:"checkin"`    // scheduled bracket/league cups: players check in before the start
 			TeamSize   int                     `json:"teamSize"`   // team cups: 2 = 2v2 ... (prizes are per player)
 			MVPPrizes  services.FixedPrizes    `json:"mvpPrizes"`  // team cups: what the MVP gets instead of their share
 		}
@@ -571,10 +572,10 @@ func SetupAdminRoutes(api fiber.Router) {
 		}
 		ctx := c.Context()
 		id := utils.GenerateTournamentID()
-		_, err := db.Pool.Exec(ctx, `INSERT INTO tournaments (id, name, game, mode, format, icon, entry_fee, currency, max_players, prize_pool, prize_split, prizes, round_hours, members_only_until, created_by, status, early_tier, free_seats, settings, starts_at, team_size, mvp_prizes)
-			VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,0,$9::jsonb,$10::jsonb,$11,$12,$13,'open',$14,$15,$16::jsonb,$17,$18,$19::jsonb)`,
+		_, err := db.Pool.Exec(ctx, `INSERT INTO tournaments (id, name, game, mode, format, icon, entry_fee, currency, max_players, prize_pool, prize_split, prizes, round_hours, members_only_until, created_by, status, early_tier, free_seats, settings, starts_at, team_size, mvp_prizes, checkin)
+			VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,0,$9::jsonb,$10::jsonb,$11,$12,$13,'open',$14,$15,$16::jsonb,$17,$18,$19::jsonb,$20)`,
 			id, req.Name, req.Game, req.Format, req.Icon, req.EntryFee, req.Currency, req.MaxPlayers, splitJSON, prizesJSON, req.RoundHours, membersUntil, middleware.GetUID(c),
-			req.EarlyTier, freeSeats, services.SettingsJSON(req.Settings), req.StartsAt, req.TeamSize, mvpJSON)
+			req.EarlyTier, freeSeats, services.SettingsJSON(req.Settings), req.StartsAt, req.TeamSize, mvpJSON, req.Checkin && req.StartsAt != nil && req.Format != "ffa")
 		if err != nil {
 			return fail(c, err)
 		}

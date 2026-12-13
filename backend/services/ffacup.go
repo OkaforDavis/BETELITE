@@ -712,19 +712,18 @@ func remindFFACups(ctx context.Context) {
 		var name string
 		db.Pool.QueryRow(ctx, "SELECT name FROM tournaments WHERE id = $1", tid).Scan(&name)
 		players, _ := cupPlayers(ctx, db.Pool, tid)
+		var checkin bool
+		db.Pool.QueryRow(ctx, "SELECT checkin FROM tournaments WHERE id = $1", tid).Scan(&checkin)
+		msg := "Open the game and get ready. Your first match shows up here when the cup starts."
+		if checkin {
+			msg = "Check in on the cup page if you haven't yet, or you'll lose your spot. Your first match shows up there at the start."
+		}
 		for _, p := range players {
-			Notify(p, "tournament_start", name+" starts in 15 minutes", "Open the game and get ready. Your first match shows up here when the cup starts.", "/tournaments/"+tid, map[string]any{"tournamentId": tid})
+			Notify(p, "tournament_start", name+" starts in 15 minutes", msg, "/tournaments/"+tid, map[string]any{"tournamentId": tid})
 		}
 	}
-	for _, tid := range idsFrom(ctx, `UPDATE tournaments SET host_alerted_at = NOW()
-		WHERE format <> 'ffa' AND status = 'open' AND host_alerted_at IS NULL AND starts_at IS NOT NULL
-		  AND starts_at BETWEEN NOW() - INTERVAL '1 hour' AND NOW() RETURNING id`) {
-		var name, who string
-		db.Pool.QueryRow(ctx, "SELECT name, COALESCE(host_id, created_by, '') FROM tournaments WHERE id = $1", tid).Scan(&name, &who)
-		if who != "" {
-			Notify(who, "match_ping", name+": time to start", "It's start time. Open the cup and press Start.", "/tournaments/"+tid, map[string]any{"tournamentId": tid})
-		}
-	}
+	// (Bracket, points and league cups with a start time now start by
+	// themselves: see runCupSchedule.)
 	// CrestArena's own cups: a player runs the room (picked at start time if
 	// nobody volunteered). Player-hosted cups: the next player takes over when
 	// the host hasn't posted the room 10 minutes after the start.
