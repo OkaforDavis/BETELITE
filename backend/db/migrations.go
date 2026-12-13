@@ -646,6 +646,55 @@ var migrations = []string{
 		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 		PRIMARY KEY (tournament_id, user_id)
 	);`,
+
+	// 33: game communities: members (and mods), live chat, squad posts and
+	// announcements, and reports on chat messages.
+	`CREATE TABLE IF NOT EXISTS community_members (
+		game TEXT NOT NULL,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		role TEXT NOT NULL DEFAULT 'member',
+		muted_until TIMESTAMPTZ,
+		joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		PRIMARY KEY (game, user_id)
+	);
+	CREATE INDEX IF NOT EXISTS idx_community_members_user ON community_members (user_id);
+	CREATE TABLE IF NOT EXISTS community_messages (
+		id TEXT PRIMARY KEY,
+		game TEXT NOT NULL,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		body TEXT NOT NULL,
+		reply_to TEXT,
+		deleted_by TEXT,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	);
+	CREATE INDEX IF NOT EXISTS idx_community_messages ON community_messages (game, created_at DESC);
+	CREATE TABLE IF NOT EXISTS community_posts (
+		id TEXT PRIMARY KEY,
+		game TEXT NOT NULL,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		kind TEXT NOT NULL,
+		body TEXT NOT NULL,
+		mode TEXT NOT NULL DEFAULT '',
+		game_rank TEXT NOT NULL DEFAULT '',
+		slots INT NOT NULL DEFAULT 0,
+		closed BOOLEAN NOT NULL DEFAULT FALSE,
+		expires_at TIMESTAMPTZ,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	);
+	CREATE INDEX IF NOT EXISTS idx_community_posts ON community_posts (game, created_at DESC);
+	CREATE TABLE IF NOT EXISTS community_post_joins (
+		post_id TEXT NOT NULL REFERENCES community_posts(id) ON DELETE CASCADE,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		PRIMARY KEY (post_id, user_id)
+	);
+	CREATE TABLE IF NOT EXISTS community_reports (
+		message_id TEXT NOT NULL REFERENCES community_messages(id) ON DELETE CASCADE,
+		reporter TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		reason TEXT NOT NULL DEFAULT '',
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		PRIMARY KEY (message_id, reporter)
+	);`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.
