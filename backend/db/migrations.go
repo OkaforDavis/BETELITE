@@ -715,6 +715,22 @@ var migrations = []string{
 	);
 	CREATE INDEX IF NOT EXISTS idx_tournament_team_players ON tournament_team_players (tournament_id, captain_id);
 	CREATE INDEX IF NOT EXISTS idx_tournament_team_players_user ON tournament_team_players (user_id);`,
+
+	// 35: scheduled cups. A cup with a start time waits for it (it doesn't
+	// start the moment it fills). checkin: players (captains for team cups)
+	// tap "I'm here" in the 30 minutes before; no-shows are replaced from the
+	// waitlist at start time. daily_reminded_on: one countdown a day.
+	`ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS checkin BOOLEAN NOT NULL DEFAULT FALSE;
+	ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS daily_reminded_on DATE;
+	ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS checkin_alerted_at TIMESTAMPTZ;
+	ALTER TABLE tournament_players ADD COLUMN IF NOT EXISTS checked_in_at TIMESTAMPTZ;
+	CREATE TABLE IF NOT EXISTS tournament_waitlist (
+		tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		joined_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+		checked_in_at TIMESTAMPTZ,
+		PRIMARY KEY (tournament_id, user_id)
+	);`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.

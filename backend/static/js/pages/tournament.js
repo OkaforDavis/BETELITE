@@ -64,7 +64,7 @@ export default async function tournamentPage(view, { id, query = {} }) {
           ${t.status === 'finished' ? html`<span class="badge">Finished</span>` : ''}
         </div>
         <div class="row between" style="margin-top:12px;gap:8px;align-items:flex-start"><div class="h1">${t.name}</div>
-          ${canEdit ? html`<button class="btn ghost sm" id="edit-cup">${ic('edit')} Edit</button>` : ''}</div>
+          ${canEdit ? html`<span class="row" style="gap:6px"><button class="btn ghost sm" id="roster-btn">${ic('users')} Players</button><button class="btn ghost sm" id="edit-cup">${ic('edit')} Edit</button></span>` : ''}</div>
         ${t.description ? html`<p class="small muted" style="margin-top:8px;white-space:pre-line">${t.description}</p>` : ''}
         ${startsAt && t.status !== 'finished' ? html`<div class="notice ${startsAt > new Date() ? '' : 'warn'}" style="margin-top:12px">${ic('clock')}<div class="small"><b>${when(t.startsAt)}</b>${startsAt > new Date()
           ? html` · starts in <b class="num" data-countdown="${t.startsAt}">${timeLeft(t.startsAt)}</b>` : !ffa ? ' · starting soon' : t.room ? ' · the room is open' : ' · waiting for the host to post the room'}</div></div>` : ''}
@@ -76,13 +76,19 @@ export default async function tournamentPage(view, { id, query = {} }) {
         </div>
         ${t.status === 'open' ? html`
           <div class="progress" style="margin-top:16px"><span style="width:${pct}%"></span></div>
-          <div class="small muted" style="margin-top:8px">${t.maxPlayers - t.playerCount} ${t.teamSize ? 'team ' : ''}spots left${t.teamSize ? '' : t.freeSeats != null ? html` · free spots ${Math.max(t.freeSeats - t.freeTaken, 0)} of ${t.freeSeats}` : ''} · ${ffa ? 'one room, everyone plays at once' : 'starts automatically when full'}${fillBy ? html` · fills by ${fillBy.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} or it's cancelled` : ''}</div>
+          <div class="small muted" style="margin-top:8px">${t.maxPlayers - t.playerCount} ${t.teamSize ? 'team ' : ''}spots left${t.teamSize ? '' : t.freeSeats != null ? html` · free spots ${Math.max(t.freeSeats - t.freeTaken, 0)} of ${t.freeSeats}` : ''} · ${ffa ? 'one room, everyone plays at once' : t.startsAt ? 'starts at the set time' : 'starts automatically when full'}${t.waitlistCount ? ` · ${t.waitlistCount} on the waitlist` : ''}${fillBy ? html` · fills by ${fillBy.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} or it's cancelled` : ''}</div>
           ${isHost ? html`<div class="notice" style="margin-top:12px">${ic('info')}<div class="small"><b>You're hosting.</b> Prize pool ${money(t.hostPool, t.currency)}${t.hostFee ? ` + ${money(t.hostFee, t.currency)} fee` : ' · no fee (Elite)'}. ${t.coverUrl ? '' : 'Tap Edit to add a cover picture. '}Share the link to fill it up. New players who join and get their first membership earn you a commission.</div></div>` : ''}
           ${membersUntil && !t.joined ? html`<div class="notice brand" style="margin-top:12px">${ic('sparkles')}<div class="small"><b>${t.earlyTier === 'elite' ? 'Elite' : 'Members'}' early sign-up</b> until ${membersUntil.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Then it opens to everyone.</div></div>` : ''}
-          <div style="margin-top:16px">${t.joined
+          ${checkinBox(t)}
+          <div style="margin-top:16px">${t.waitlistPos
+            ? html`<div class="notice">${ic('clock')}<div><b>You're #${t.waitlistPos} on the waitlist</b><div class="small">If a spot opens${t.checkin ? ' (or someone misses the check-in)' : ''}, you get it and we'll tell you.</div></div></div>
+                <button class="btn ghost block" id="leave-wait" style="margin-top:8px">Leave the waitlist</button>`
+            : t.joined
             ? html`<div class="notice brand">${ic('checkCircle')}<div><b>${t.teamSize ? teamStatus(t) : "You're registered"}</b><div class="small">${ffa ? "At start time the host posts the Room ID here and you'll get a loud alert." : "We'll notify you when it starts."}</div></div></div>
                 ${t.teamSize && t.teams?.myTeam && !t.teams.captain && !myMix(t) ? html`<p class="tiny faint center" style="margin-top:8px">To leave, ask your captain to withdraw the team.</p>`
                   : html`<button class="btn ghost block" id="leave" style="margin-top:8px">${t.teams?.captain && !myMix(t) ? 'Withdraw my team' : 'Leave tournament'}${t.entryFee ? ' (refund)' : ''}</button>`}`
+            : t.canWaitlist ? html`<button class="btn primary block" id="join">${ic('clock')} Join the waitlist</button>
+                <p class="tiny faint center" style="margin-top:6px">It's full. If someone leaves or doesn't show, the next in line gets the spot.</p>`
             : html`<button class="btn primary block" id="join">${ic('trophy')} Join${t.entryFee ? ' for ' + money(t.entryFee, t.currency) : t.membersOnly ? ' (members)' : t.hostId ? ' free' : ' (uses 1 entry)'}</button>
                 ${t.entryFee || t.hostId ? '' : html`<a class="small muted row" href="/membership" style="gap:4px;margin-top:10px;justify-content:center">${ic('sparkles')}Entries and plans</a>`}`}
             <button class="btn secondary block" id="share" style="margin-top:8px">${ic('share')} ${isHost ? 'Share your cup' : 'Share with friends'}</button>
@@ -121,6 +127,13 @@ export default async function tournamentPage(view, { id, query = {} }) {
       });
     });
     view.querySelector('#edit-cup')?.addEventListener('click', () => editCup(t, load));
+    view.querySelector('#roster-btn')?.addEventListener('click', () => rosterSheet(t, load));
+    view.querySelector('#checkin')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      await post(`/tournaments/${t.id}/checkin`); toast("You're checked in. Good luck!"); load();
+    }));
+    view.querySelector('#leave-wait')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      await post(`/tournaments/${t.id}/waitlist/leave`); toast('You left the waitlist', 'info'); load();
+    }));
     view.querySelector('#cancel-cup')?.addEventListener('click', async (e) => {
       if (!(await confirmSheet({ title: 'Cancel your cup?', message: 'Everyone who joined is told, and the prize pool and hosting fee go back to your wallet.', confirm: 'Cancel cup', danger: true }))) return;
       busy(e.currentTarget, async () => { await post(`/tournaments/${t.id}/cancel`); toast('Cup cancelled and refunded'); refreshProfile(); navigate('/tournaments'); });
@@ -160,9 +173,9 @@ export default async function tournamentPage(view, { id, query = {} }) {
     if (t.teamSize) return teamJoinSheet(t, () => { refreshProfile(); refreshCurrent(); load(); });
     if (t.entryFee && !(await confirmSheet({ title: `Join ${t.name}?`, message: `${money(t.entryFee, t.currency)} will be taken from your wallet. Refundable until the tournament starts.`, confirm: 'Pay & join' }))) return;
     busy(btn, async () => {
-      let started;
+      let started, waitlisted;
       try {
-        ({ started } = await post(`/tournaments/${t.id}/join`));
+        ({ started, waitlisted } = await post(`/tournaments/${t.id}/join`));
       } catch (e) {
         // Out of entries, or members-only early sign-up: offer the plans.
         if (e.status === 403 && /entries|Members/.test(e.message)) {
@@ -171,6 +184,7 @@ export default async function tournamentPage(view, { id, query = {} }) {
         }
         throw e;
       }
+      if (waitlisted) { toast("You're on the waitlist. We'll tell you if a spot opens."); return load(); }
       toast(started ? 'The tournament is full and has started. Check your first match!' : "You're in! We'll notify you when it starts.");
       refreshProfile(); refreshCurrent(); load();
     });
@@ -279,6 +293,64 @@ function pickMVP(t, reload) {
   });
 }
 
+// Check-in box: shown to players (and waitlist) of a cup that asks for it.
+function checkinBox(t) {
+  if (!t.checkin || !t.startsAt || t.status !== 'open' || !(t.joined || t.waitlistPos)) return '';
+  const opens = new Date(new Date(t.startsAt).getTime() - 30 * 60000);
+  if (t.checkedIn) return html`<div class="notice brand" style="margin-top:12px">${ic('checkCircle')}<div class="small"><b>You're checked in.</b> Be ready in the game at the start.</div></div>`;
+  if (t.teamSize && t.teams && !t.teams.captain) return html`<div class="notice" style="margin-top:12px">${ic('info')}<div class="small">Your captain checks in for the team in the 30 minutes before the start.</div></div>`;
+  if (new Date() < opens) return html`<div class="notice" style="margin-top:12px">${ic('clock')}<div class="small"><b>Check-in opens ${opens.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</b> (30 minutes before). ${t.waitlistPos ? "Check in then to be ready for a free spot." : "If you don't check in, your spot goes to the waitlist."}</div></div>`;
+  return html`<button class="btn primary block" id="checkin" style="margin-top:12px">${ic('checkCircle')} I'm here: check in</button>
+    <p class="tiny faint center" style="margin-top:6px">Check in before the start or you lose your spot.</p>`;
+}
+
+const lastSeenText = (p) => (p.online ? 'Online now' : p.lastSeen ? `Last seen ${timeAgo(p.lastSeen)}` : 'Not seen yet');
+
+// Players, check-in and waitlist with when each was last online. Admins can
+// replace or remove a player here; the host can see it.
+export async function rosterSheet(t, reload) {
+  const { players, waitlist } = await get(`/tournaments/${t.id}/roster`);
+  const admin = can('cups');
+  const live = ['open', 'active'].includes(t.status);
+  const row = (p, inCup) => html`<div class="list-row" style="flex-wrap:wrap">
+    <span class="av-dot ${p.online ? 'on' : ''}">${avatar(p.username, null, 'sm')}</span>
+    <div class="grow" style="min-width:0"><div class="h3 ellipsis">${p.teamName ? html`${p.teamName} <span class="faint small">· ${p.username}</span>` : p.username}</div>
+      <div class="tiny ${p.online ? 'brand-text' : 'faint'} ellipsis">${lastSeenText(p)}${p.gamertag ? ` · ${p.gamertag}` : ''}</div></div>
+    ${t.checkin && t.status === 'open' ? html`<span class="badge ${p.checkedIn ? 'brand' : ''}" style="flex:none">${p.checkedIn ? 'Checked in' : 'Not in yet'}</span>` : ''}
+    ${admin && inCup && live ? html`<div class="row" style="width:100%;justify-content:flex-end;gap:8px;margin-top:8px">
+      ${t.teamSize ? '' : html`<button class="btn ghost sm" data-swap="${p.userId}" data-name="${p.username}">Replace</button>`}
+      <button class="btn danger sm" data-rm="${p.userId}" data-name="${p.username}">${t.status === 'open' ? 'Remove' : 'Disqualify'}</button></div>` : ''}</div>`;
+  sheet(String(html`${sheetHead('Players', `${players.length}/${t.maxPlayers} ${t.teamSize ? 'teams' : 'players'}${waitlist.length ? ` · ${waitlist.length} waiting` : ''}`)}
+    <div class="list">${players.length ? players.map((p) => row(p, true)) : html`<div class="list-row muted small">Nobody yet</div>`}</div>
+    ${waitlist.length ? html`<div class="h3" style="margin-top:16px">Waitlist</div><p class="tiny faint">First in line gets the next free spot.</p>
+      <div class="list" style="margin-top:8px">${waitlist.map((p) => row(p, false))}</div>` : ''}
+    <p class="tiny faint" style="margin-top:12px">"Last seen" is when they last had CrestArena open. Players who haven't been on for days may not show up.</p>`), {
+    label: 'Players',
+    onMount(root, close) {
+      const done = (msg) => { close(); toast(msg); reload(); };
+      root.querySelectorAll('[data-swap]').forEach((b) => (b.onclick = () => sheet(String(html`${sheetHead(`Replace ${b.dataset.name}`, t.status === 'open' ? 'The new player takes their spot' : "The new player takes over their unplayed matches. Results already played stay.")}
+        <form id="swap"><label class="field"><span class="label">New player (username)</span><input class="input" name="with" required autocomplete="off" placeholder="e.g. Kofi"></label>
+          <label class="field"><span class="label">Reason <span class="faint">(both players see it)</span></span><input class="input" name="reason" maxlength="200" required placeholder="e.g. Didn't reply for 2 days"></label>
+          <div class="sheet-actions"><button class="btn primary block">Replace</button></div></form>`), {
+        label: 'Replace player',
+        onMount(r2, close2) {
+          r2.querySelector('#swap').onsubmit = (e) => { e.preventDefault(); const d = new FormData(e.target);
+            busy(e.target.querySelector('button'), async () => { const { username } = await post(`/admin/tournaments/${t.id}/replace`, { userId: b.dataset.swap, with: d.get('with'), reason: d.get('reason') }); close2(); done(`${username} is in`); }); };
+        },
+      })));
+      root.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => sheet(String(html`${sheetHead(`${t.status === 'open' ? 'Remove' : 'Disqualify'} ${b.dataset.name}?`, t.status === 'open' ? 'They leave the cup (any entry fee is refunded). The next on the waitlist gets the spot.' : 'Their unfinished matches go to their opponents')}
+        <form id="rm"><label class="field"><span class="label">Reason <span class="faint">(the player sees it)</span></span><input class="input" name="reason" maxlength="200" required></label>
+          <div class="sheet-actions"><button class="btn danger block">Confirm</button></div></form>`), {
+        label: 'Remove player',
+        onMount(r2, close2) {
+          r2.querySelector('#rm').onsubmit = (e) => { e.preventDefault();
+            busy(e.target.querySelector('button'), async () => { await post(`/admin/tournaments/${t.id}/remove`, { userId: b.dataset.rm, reason: new FormData(e.target).get('reason') }); close2(); done('Done'); }); };
+        },
+      })));
+    },
+  });
+}
+
 // Edit a cup after posting. Prizes, entry, game and format can't change; round
 // length, size and members-only only until the cup starts.
 // ISO time → the value a datetime-local input wants, in the viewer's time zone.
@@ -309,7 +381,8 @@ function editCup(t, reload) {
           ${t.playerCount ? html`<span class="hint">${t.playerCount} joined already</span>` : ''}</label>` : ''}
         ${t.format !== 'ffa' ? html`<label class="field"><span class="label">Start time <span class="faint">(optional, your local time)</span></span>
           <input class="input" type="datetime-local" name="startsAt" value="${t.startsAt ? localInput(t.startsAt) : ''}">
-          <span class="hint">Players get a reminder 15 minutes before. Clear it to remove the time.</span></label>` : ''}
+          <span class="hint">The cup starts by itself at this time. Players get a countdown each day and a reminder 15 minutes before. Clear it to remove the time.</span></label>
+        <label class="check" style="margin-top:12px"><input type="checkbox" name="checkin" ${t.checkin ? 'checked' : ''}><span>Players must check in (30 minutes before the start). No-shows lose their spot to the waitlist.</span></label>` : ''}
         ${hostCup ? html`<label class="check" style="margin-top:14px"><input type="checkbox" name="membersOnly" ${t.membersOnly ? 'checked' : ''}><span>Members only (players with a paid plan)</span></label>` : ''}`
       : html`<p class="small muted" style="margin-top:12px">The cup has started, so only the name and description can change.</p>`}
       <div class="notice" style="margin-top:14px">${ic('lock')}<div class="small">The prize${t.entryFee ? ', entry fee' : ''}, game and format can't be changed after posting. To change those, cancel and post a new cup.</div></div>
@@ -329,6 +402,7 @@ function editCup(t, reload) {
             maxPlayers: Number(d.get('maxPlayers') || t.maxPlayers),
             membersOnly: open && hostCup ? d.get('membersOnly') === 'on' : t.membersOnly,
             startsAt: open && t.format !== 'ffa' ? (d.get('startsAt') ? new Date(d.get('startsAt')).toISOString() : '') : undefined,
+            checkin: open && t.format !== 'ffa' ? d.get('checkin') === 'on' : undefined,
           });
           close();
           toast(changed ? 'Cup updated' : 'Nothing changed');
