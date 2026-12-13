@@ -695,6 +695,26 @@ var migrations = []string{
 		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 		PRIMARY KEY (message_id, reporter)
 	);`,
+
+	// 34: team cups (2v2 ... 5v5). A saved team enters through its captain, or
+	// solo players wait in a pool and are grouped into "Mix" teams. Only
+	// captains are in tournament_players (the bracket); every player is here.
+	// Prizes are per player; the MVP of the winning team gets mvp_prizes
+	// instead of their share.
+	`ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS team_size INT NOT NULL DEFAULT 1;
+	ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS mvp_prizes JSONB;
+	ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS mvp_id TEXT;
+	CREATE TABLE IF NOT EXISTS tournament_team_players (
+		tournament_id TEXT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+		user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		captain_id TEXT,
+		team_name TEXT NOT NULL DEFAULT '',
+		team_id TEXT,
+		joined_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+		PRIMARY KEY (tournament_id, user_id)
+	);
+	CREATE INDEX IF NOT EXISTS idx_tournament_team_players ON tournament_team_players (tournament_id, captain_id);
+	CREATE INDEX IF NOT EXISTS idx_tournament_team_players_user ON tournament_team_players (user_id);`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.

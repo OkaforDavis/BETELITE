@@ -36,7 +36,8 @@ export default async function tournamentPage(view, { id, query = {} }) {
   function draw() {
     const { tournament: t, standings, matches, sponsor } = data;
     const uid = store.get().profile.id;
-    const myMatch = matches.find((m) => (m.homeId === uid || m.awayId === uid) && ['ready', 'submitted', 'disputed', 'review'].includes(m.status));
+    const myCaptain = t.teams?.myTeam || uid; // team cups: my team plays under its captain
+    const myMatch = matches.find((m) => (m.homeId === myCaptain || m.awayId === myCaptain) && ['ready', 'submitted', 'disputed', 'review'].includes(m.status));
     const pct = Math.round((t.playerCount / t.maxPlayers) * 100);
     const ffa = t.format === 'ffa';
     const second = t.format === 'knockout' ? 'bracket' : 'table';
@@ -70,17 +71,18 @@ export default async function tournamentPage(view, { id, query = {} }) {
         ${t.settings ? html`<div style="margin-top:12px">${settingsBox(t.game, t.settings, { title: ffa ? 'Room settings' : 'Match settings' })}</div>` : ''}
         <div class="grid-3" style="margin-top:18px">
           <div class="stat"><div class="v num">${t.entryFee ? money(t.entryFee, t.currency) : t.membersOnly ? 'Members' : t.hostId ? 'Free' : '1 entry'}</div><div class="k">Entry</div></div>
-          <div class="stat"><div class="v num brand-text">${money(prizes.list[0] || 0, prizes.cur)}</div><div class="k">1st prize</div></div>
-          <div class="stat"><div class="v num">${t.playerCount}/${t.maxPlayers}</div><div class="k">Players</div></div>
+          <div class="stat"><div class="v num brand-text">${money(prizes.list[0] || 0, prizes.cur)}</div><div class="k">${t.teamSize ? '1st, each player' : '1st prize'}</div></div>
+          <div class="stat"><div class="v num">${t.playerCount}/${t.maxPlayers}</div><div class="k">${t.teamSize ? `Teams of ${t.teamSize}` : 'Players'}</div></div>
         </div>
         ${t.status === 'open' ? html`
           <div class="progress" style="margin-top:16px"><span style="width:${pct}%"></span></div>
-          <div class="small muted" style="margin-top:8px">${t.maxPlayers - t.playerCount} spots left${t.freeSeats != null ? html` · free spots ${Math.max(t.freeSeats - t.freeTaken, 0)} of ${t.freeSeats}` : ''} · ${ffa ? 'one room, everyone plays at once' : 'starts automatically when full'}${fillBy ? html` · fills by ${fillBy.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} or it's cancelled` : ''}</div>
+          <div class="small muted" style="margin-top:8px">${t.maxPlayers - t.playerCount} ${t.teamSize ? 'team ' : ''}spots left${t.teamSize ? '' : t.freeSeats != null ? html` · free spots ${Math.max(t.freeSeats - t.freeTaken, 0)} of ${t.freeSeats}` : ''} · ${ffa ? 'one room, everyone plays at once' : 'starts automatically when full'}${fillBy ? html` · fills by ${fillBy.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} or it's cancelled` : ''}</div>
           ${isHost ? html`<div class="notice" style="margin-top:12px">${ic('info')}<div class="small"><b>You're hosting.</b> Prize pool ${money(t.hostPool, t.currency)}${t.hostFee ? ` + ${money(t.hostFee, t.currency)} fee` : ' · no fee (Elite)'}. ${t.coverUrl ? '' : 'Tap Edit to add a cover picture. '}Share the link to fill it up. New players who join and get their first membership earn you a commission.</div></div>` : ''}
           ${membersUntil && !t.joined ? html`<div class="notice brand" style="margin-top:12px">${ic('sparkles')}<div class="small"><b>${t.earlyTier === 'elite' ? 'Elite' : 'Members'}' early sign-up</b> until ${membersUntil.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Then it opens to everyone.</div></div>` : ''}
           <div style="margin-top:16px">${t.joined
-            ? html`<div class="notice brand">${ic('checkCircle')}<div><b>You're registered</b><div class="small">${ffa ? "At start time the host posts the Room ID here and you'll get a loud alert." : "We'll notify you when it starts."}</div></div></div>
-                <button class="btn ghost block" id="leave" style="margin-top:8px">Leave tournament${t.entryFee ? ' (refund)' : ''}</button>`
+            ? html`<div class="notice brand">${ic('checkCircle')}<div><b>${t.teamSize ? teamStatus(t) : "You're registered"}</b><div class="small">${ffa ? "At start time the host posts the Room ID here and you'll get a loud alert." : "We'll notify you when it starts."}</div></div></div>
+                ${t.teamSize && t.teams?.myTeam && !t.teams.captain && !myMix(t) ? html`<p class="tiny faint center" style="margin-top:8px">To leave, ask your captain to withdraw the team.</p>`
+                  : html`<button class="btn ghost block" id="leave" style="margin-top:8px">${t.teams?.captain && !myMix(t) ? 'Withdraw my team' : 'Leave tournament'}${t.entryFee ? ' (refund)' : ''}</button>`}`
             : html`<button class="btn primary block" id="join">${ic('trophy')} Join${t.entryFee ? ' for ' + money(t.entryFee, t.currency) : t.membersOnly ? ' (members)' : t.hostId ? ' free' : ' (uses 1 entry)'}</button>
                 ${t.entryFee || t.hostId ? '' : html`<a class="small muted row" href="/membership" style="gap:4px;margin-top:10px;justify-content:center">${ic('sparkles')}Entries and plans</a>`}`}
             <button class="btn secondary block" id="share" style="margin-top:8px">${ic('share')} ${isHost ? 'Share your cup' : 'Share with friends'}</button>
@@ -88,6 +90,7 @@ export default async function tournamentPage(view, { id, query = {} }) {
       </div>
 
       ${ffa ? ffaSection(t) : ''}
+      ${t.teamSize ? teamsSection(t, uid) : ''}
 
       ${sponsorCard(sponsor, { isHost: isHost || can('cups'), open: ['open', 'active'].includes(t.status) })}
 
@@ -127,6 +130,7 @@ export default async function tournamentPage(view, { id, query = {} }) {
       busy(e.currentTarget, async () => { await post(`/tournaments/${t.id}/leave`); toast('You left the tournament'); refreshProfile(); load(); });
     });
     if (ffa) bindFFA(view, t, standings, load);
+    view.querySelector('#pick-mvp')?.addEventListener('click', () => pickMVP(t, load));
     bindTipButtons(view);
     bindSponsor(view, t.id, load);
     drawTab();
@@ -153,6 +157,7 @@ export default async function tournamentPage(view, { id, query = {} }) {
       toast('Top up your wallet to pay the entry fee.', 'info');
       return navigate('/wallet?deposit=' + Math.ceil((t.entryFee - profile.balance) / 100));
     }
+    if (t.teamSize) return teamJoinSheet(t, () => { refreshProfile(); refreshCurrent(); load(); });
     if (t.entryFee && !(await confirmSheet({ title: `Join ${t.name}?`, message: `${money(t.entryFee, t.currency)} will be taken from your wallet. Refundable until the tournament starts.`, confirm: 'Pay & join' }))) return;
     busy(btn, async () => {
       let started;
@@ -172,6 +177,106 @@ export default async function tournamentPage(view, { id, query = {} }) {
   }
 
   await load();
+}
+
+// ── Team cups ─────────────────────────────────────────────────────────
+const myMix = (t) => !!t.teams?.teams.find((x) => x.captainId === t.teams.myTeam)?.mix;
+
+function teamStatus(t) {
+  const st = t.teams;
+  if (st.mySolo) {
+    const need = st.teamSize - (st.solo.length % st.teamSize || st.teamSize);
+    return `You're in the solo pool: ${need ? `${need} more player${need === 1 ? '' : 's'} needed for a team` : 'a team forms with the next players'}`;
+  }
+  const team = st.teams.find((x) => x.captainId === st.myTeam);
+  return team ? `You're in ${team.name}${st.captain ? ' (captain)' : ''}` : "You're registered";
+}
+
+function teamsSection(t, uid) {
+  const st = t.teams;
+  const mvpPrize = st.mvpPrizes ? tournamentPrizes({ ...t, fixedPrizes: st.mvpPrizes }).list[0] : 0;
+  const canPick = can('cups') && t.status === 'finished' && !st.mvp && mvpPrize > 0;
+  const winner = st.teams.find((x) => x.captainId === t.winnerId);
+  return html`<section class="section"><div class="section-head"><h2 class="h2">${ic('users')} Teams</h2>
+      <span class="small muted">${t.teamSize}v${t.teamSize}${mvpPrize ? html` · MVP ${money(mvpPrize, tournamentPrizes(t).cur)}` : ''}</span></div>
+    ${st.mvp ? html`<div class="notice brand" style="margin-bottom:12px">${ic('star')}<div><b>MVP: ${st.mvp.username}</b><div class="small">Best player of the winning team.</div></div></div>` : ''}
+    ${canPick ? html`<button class="btn primary block" id="pick-mvp" style="margin-bottom:12px">${ic('star')} Pick the MVP of ${winner?.name || 'the winning team'}</button>` : ''}
+    ${st.teams.length ? html`<div class="stack">${st.teams.map((tm) => html`<div class="card team-card ${tm.captainId === st.myTeam ? 'mine' : ''}">
+      <div class="row between" style="gap:8px"><div class="h3">${tm.name}${tm.captainId === t.winnerId ? html` <span class="badge brand">${ic('trophy')} Winners</span>` : ''}</div>
+        ${tm.mix ? html`<span class="badge">Mix team</span>` : ''}</div>
+      <div class="member-strip">${tm.players.map((p, i) => html`<a class="member" href="/players/${p.userId}"><span class="av-dot" data-online-uid="${p.userId}">${avatar(p.username, p.avatarUrl, 'sm')}</span>
+        <span class="tiny ellipsis">${p.userId === uid ? 'You' : p.username}</span>${i === 0 ? html`<span class="tiny brand-text">Captain</span>` : st.mvp?.userId === p.userId ? html`<span class="tiny brand-text">MVP</span>` : ''}</a>`)}</div>
+    </div>`)}</div>` : html`<div class="card flat">${empty('users', 'No teams yet', `Enter your team of ${t.teamSize}, or join solo and we'll put you in a team.`)}</div>`}
+    ${t.status === 'open' && st.solo.length ? html`<p class="small muted" style="margin-top:10px">${ic('user')} ${st.solo.length} solo player${st.solo.length === 1 ? '' : 's'} waiting · a Mix team forms at ${t.teamSize}.</p>` : ''}
+  </section>`;
+}
+
+async function teamJoinSheet(t, done) {
+  const uid = store.get().profile?.id;
+  let teams = [];
+  try { ({ teams } = await get('/teams/mine')); } catch { /* solo is still possible */ }
+  const mine = teams.filter((x) => x.game === t.game && x.captainId === uid);
+  sheet(String(html`${sheetHead(`Join ${t.name}`, `${t.teamSize}v${t.teamSize}. Every player uses 1 entry.`)}
+    <div class="list">
+      ${mine.map((tm) => { const active = tm.members.filter((m) => m.status === 'active'); return html`<button class="list-row" type="button" data-team="${tm.id}" ${active.length < t.teamSize ? 'disabled' : ''}>
+        <div class="icon-tile brand">${ic('users')}</div><div class="grow"><div class="h3">Enter ${tm.name}</div>
+        <div class="small muted">${active.length < t.teamSize ? `Needs ${t.teamSize} active players (has ${active.length})` : `${active.length} players · you pick ${t.teamSize}`}</div></div>${ic('chevronRight', 'chev')}</button>`; })}
+      <button class="list-row" type="button" data-solo><div class="icon-tile">${ic('user')}</div><div class="grow"><div class="h3">Join solo</div>
+        <div class="small muted">No team? We group solo players into Mix teams of ${t.teamSize}.</div></div>${ic('chevronRight', 'chev')}</button>
+    </div>
+    ${mine.length ? '' : html`<p class="small muted" style="margin-top:12px">Captain of a team? <a href="/teams">Create your ${t.gameName} team</a> and invite your squad, then come back to enter it.</p>`}`), {
+    label: 'Join team cup',
+    onMount(root, close) {
+      root.querySelector('[data-solo]').onclick = (e) => busy(e.currentTarget, async () => {
+        const { started } = await post(`/tournaments/${t.id}/join`, {});
+        close(); toast(started ? 'The cup is full and has started!' : "You're in the solo pool. We'll tell you when your team is ready."); done();
+      });
+      root.querySelectorAll('[data-team]').forEach((b) => (b.onclick = () => { close(); pickLineup(t, mine.find((x) => x.id === b.dataset.team), done); }));
+    },
+  });
+}
+
+function pickLineup(t, team, done) {
+  const uid = store.get().profile?.id;
+  const others = team.members.filter((m) => m.status === 'active' && m.userId !== uid);
+  sheet(String(html`${sheetHead(`${team.name} line-up`, `Pick ${t.teamSize - 1} players to play with you.`)}
+    <form id="lineup"><div class="list">${others.map((m, i) => html`<label class="list-row"><input type="checkbox" name="p" value="${m.userId}" ${i < t.teamSize - 1 ? 'checked' : ''}>
+      ${avatar(m.username, m.avatarUrl, 'sm')}<div class="grow"><div class="h3">${m.username}</div><div class="small muted">${m.gamertag || 'No game name yet'}</div></div></label>`)}</div>
+      <p class="small muted" id="lu-count" style="margin-top:10px"></p>
+      <div class="sheet-actions"><button class="btn primary block" type="submit">${ic('trophy')} Enter team</button></div></form>`), {
+    label: 'Pick line-up',
+    onMount(root, close) {
+      const f = root.querySelector('#lineup');
+      const count = () => { const n = f.querySelectorAll('[name=p]:checked').length; root.querySelector('#lu-count').textContent = `${n + 1} of ${t.teamSize} picked (including you)`; return n; };
+      f.onchange = count; count();
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        if (count() !== t.teamSize - 1) return toast(`Pick exactly ${t.teamSize - 1} players`, 'err');
+        busy(f.querySelector('[type=submit]'), async () => {
+          const players = [...f.querySelectorAll('[name=p]:checked')].map((x) => x.value);
+          const { started } = await post(`/tournaments/${t.id}/join`, { teamId: team.id, players });
+          close(); toast(started ? 'Your team is in and the cup has started!' : `${team.name} is in! Your players were told.`); done();
+        });
+      };
+    },
+  });
+}
+
+function pickMVP(t, reload) {
+  const winner = t.teams.teams.find((x) => x.captainId === t.winnerId);
+  if (!winner) return;
+  sheet(String(html`${sheetHead('Pick the MVP', `Check the final scoreboard (Matches tab → the final). The MVP gets the MVP prize instead of their share.`)}
+    <div class="list">${winner.players.map((p) => html`<button class="list-row" type="button" data-mvp="${p.userId}">${avatar(p.username, p.avatarUrl, 'sm')}
+      <div class="grow"><div class="h3">${p.username}</div><div class="small muted">${p.gamertag}</div></div>${ic('star')}</button>`)}</div>`), {
+    label: 'Pick MVP',
+    onMount(root, close) {
+      root.querySelectorAll('[data-mvp]').forEach((b) => (b.onclick = async () => {
+        const p = winner.players.find((x) => x.userId === b.dataset.mvp);
+        if (!(await confirmSheet({ title: `${p.username} is the MVP?`, message: 'They get the MVP bonus now. This can\'t be changed.', confirm: 'Confirm MVP' }))) return;
+        busy(b, async () => { await api('POST', `/admin/tournaments/${t.id}/mvp`, { userId: p.userId }); close(); toast(`${p.username} is the MVP`); reload(); });
+      }));
+    },
+  });
 }
 
 // Edit a cup after posting. Prizes, entry, game and format can't change; round
@@ -297,9 +402,11 @@ function overview(t) {
     <div class="card"><div class="h3">Prizes</div>
       ${places.length ? html`<div class="list" style="margin-top:12px">${places.map(([pos, p, pct]) => html`
         <div class="list-row"><div class="icon-tile ${pos === 1 ? 'brand' : ''}">${ic(pos === 1 ? 'crown' : 'trophy')}</div>
-        <div class="grow">${ordinal(pos)} place</div><div style="text-align:right"><b class="num">${money(p, prizes.cur)}</b>
+        <div class="grow">${ordinal(pos)} place${t.teamSize ? html`<div class="tiny faint">each player of the team</div>` : ''}</div><div style="text-align:right"><b class="num">${money(p, prizes.cur)}</b>
         ${other ? html`<div class="tiny faint">${money(t.fixedPrizes[other][pos - 1], other)}</div>` : pct ? html`<div class="tiny faint">${pct}% of pool</div>` : ''}</div></div>`)}</div>`
       : html`<p class="muted small" style="margin-top:8px">No cash prizes for this tournament.</p>`}
+      ${t.teams?.mvpPrizes ? (() => { const m = tournamentPrizes({ ...t, fixedPrizes: t.teams.mvpPrizes }); return html`<div class="list-row" style="margin-top:8px"><div class="icon-tile brand">${ic('star')}</div>
+        <div class="grow">MVP<div class="tiny faint">best player of the winning team, instead of their share</div></div><b class="num">${money(m.list[0], m.cur)}</b></div>`; })() : ''}
       <p class="tiny faint" style="margin-top:10px">${t.hostId
         ? `Prize pool put up by the host (${t.hostName}) and held by CrestArena until the cup ends. Winners in the other currency get the same value at the market rate.`
         : fixed
@@ -309,6 +416,8 @@ function overview(t) {
     <div class="card" style="margin-top:12px"><div class="h3">How it works</div>
       <ul class="checklist" style="margin-top:12px">
         ${rules[t.format] || rules.knockout}
+        ${t.teamSize ? html`<li class="ok">${ic('check')}<span>Teams of ${t.teamSize}. Captains enter a saved team; solo players are grouped into Mix teams. Each team's captain posts the room and uploads the result; every player can see the match.</span></li>
+        <li class="ok">${ic('check')}<span>Prizes are paid to every player of the team. After the final, an admin picks the MVP from the scoreboard.</span></li>` : ''}
         ${t.format === 'ffa' ? '' : html`<li class="ok">${ic('check')}<span>Each round has ${t.roundHours} hours. Play your match and upload the ${resultScreen(t.game)}.</span></li>
         <li class="ok">${ic('check')}<span>Your opponent has 15 minutes to dispute. Disputes are decided by an admin.</span></li>`}
         <li class="ok">${ic('check')}<span>Prizes are paid to your wallet automatically when the tournament ends.</span></li>

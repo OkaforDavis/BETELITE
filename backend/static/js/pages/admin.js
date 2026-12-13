@@ -377,20 +377,25 @@ async function tournaments(body, redraw) {
         <div class="field"><span class="label">Game</span><div id="g">${gameChips(game)}</div></div>
         <div class="field"><span class="label">Format</span><div class="seg" id="fmt"></div>
           <p class="hint" id="fmt-hint"></p></div>
+        <div class="field" id="team-field"><span class="label">Played as</span><div class="seg" id="tsize"></div>
+          <p class="hint" id="team-hint"></p></div>
         <div id="settings-slot"></div>
         <label class="field" id="starts-field" hidden><span class="label">Start time (your local time)</span><input class="input" type="datetime-local" name="startsAt">
           <span class="hint">Players get a reminder 15 minutes before. At start time, post the Room ID on the cup page.</span></label>
         <div class="grid-2" style="margin-top:14px">
-          <label class="field"><span class="label">Players</span><select class="select" name="max"><option>4</option><option selected>8</option><option>16</option><option>32</option><option>64</option></select></label>
+          <label class="field"><span class="label" id="max-label">Players</span><select class="select" name="max"><option>4</option><option selected>8</option><option>16</option><option>32</option><option>64</option></select></label>
           <label class="field" style="margin-top:0" id="hours-field"><span class="label">Hours per round</span><input class="input num" name="hours" inputmode="numeric" value="24"></label></div>
         <div class="grid-2" style="margin-top:14px">
-          <label class="field"><span class="label">Prizes ₵ (1st, 2nd, …)</span><input class="input" name="ghs" required></label>
-          <label class="field" style="margin-top:0"><span class="label">Prizes ₦ (1st, 2nd, …)</span><input class="input" name="ngn" required></label></div>
+          <label class="field"><span class="label"><span class="per-player" hidden>Each player's prize</span><span class="per-solo">Prizes</span> ₵ (1st, 2nd, …)</span><input class="input" name="ghs" required></label>
+          <label class="field" style="margin-top:0"><span class="label"><span class="per-player" hidden>Each player's prize</span><span class="per-solo">Prizes</span> ₦ (1st, 2nd, …)</span><input class="input" name="ngn" required></label></div>
+        <div class="grid-2" style="margin-top:14px" id="mvp-field" hidden>
+          <label class="field"><span class="label">MVP gets ₵ (0 = no MVP)</span><input class="input num" name="mvpGhs" inputmode="decimal" value="0"></label>
+          <label class="field" style="margin-top:0"><span class="label">MVP gets ₦</span><input class="input num" name="mvpNgn" inputmode="decimal" value="0"></label></div>
         <div class="grid-2" style="margin-top:14px">
           <label class="field"><span class="label">Early sign-up (hours, 0 = none)</span><input class="input num" name="early" inputmode="numeric" value="12"></label>
           <label class="field" style="margin-top:0"><span class="label">Early sign-up for</span><select class="select" name="earlyTier"><option value="pro">All members</option><option value="elite">Elite only</option></select></label></div>
-        <label class="field"><span class="label">Free-plan seats (max)</span><input class="input num" name="freeSeats" inputmode="numeric"></label>
-        <p class="hint">Default 25% of seats. Free players still get in, but most seats go to members so the prizes stay affordable.</p>
+        <label class="field" id="free-field"><span class="label">Free-plan seats (max)</span><input class="input num" name="freeSeats" inputmode="numeric"></label>
+        <p class="hint" id="free-hint">Default 25% of seats. Free players still get in, but most seats go to members so the prizes stay affordable.</p>
         ${staking ? html`<label class="field"><span class="label">Entry fee (₦, 0 = prize tournament)</span><input class="input num" name="fee" inputmode="numeric" value="0"></label>` : ''}
         <p class="hint">Every player uses one monthly entry. Prizes are the same for everyone and don't depend on how many members paid.</p>
         <div class="sheet-actions"><button class="btn primary block" type="submit">Create</button></div></form>`), {
@@ -404,6 +409,7 @@ async function tournaments(body, redraw) {
         };
         const fmtHint = () => (cupFormats(game).find((x) => x[0] === format)?.[2] || '') + (EXTRA[format] || '');
         let readSettings = () => null;
+        let teamSize = 1;
         const shape = () => {
           const fmts = cupFormats(game).filter(([id]) => id !== 'ffa' || gameInfo(game).ffa);
           if (!fmts.some(([id]) => id === format)) format = fmts[0][0];
@@ -415,16 +421,30 @@ async function tournaments(body, redraw) {
             if (format === 'league' && +f.max.value > 16) f.max.value = '8';
             preset();
           }));
-          const sizes = format === 'ffa' ? ffaSizes(game) : [4, 8, 16, 32, 64];
+          const tsizes = format === 'ffa' ? [] : (gameInfo(game).teamSizes || []);
+          if (!tsizes.includes(teamSize)) teamSize = 1;
+          root.querySelector('#team-field').hidden = !tsizes.length;
+          const ts = root.querySelector('#tsize');
+          ts.innerHTML = String(html`${[1, ...tsizes].map((n) => html`<button type="button" data-ts="${n}" class="${n === teamSize ? 'active' : ''}">${n === 1 ? '1v1' : `${n}v${n} teams`}</button>`)}`);
+          ts.querySelectorAll('[data-ts]').forEach((b) => (b.onclick = () => { teamSize = +b.dataset.ts; shape(); preset(); }));
+          const team = teamSize > 1;
+          root.querySelector('#team-hint').textContent = team ? `Captains enter a saved team of ${teamSize}; solo players are grouped into "Mix" teams. Prizes are per player. Pick the MVP after the final.` : '';
+          root.querySelector('#max-label').textContent = team ? 'Teams' : 'Players';
+          root.querySelectorAll('.per-player').forEach((e) => (e.hidden = !team));
+          root.querySelectorAll('.per-solo').forEach((e) => (e.hidden = team));
+          root.querySelector('#mvp-field').hidden = !team;
+          root.querySelector('#free-field').hidden = team;
+          root.querySelector('#free-hint').hidden = team;
+          const sizes = format === 'ffa' ? ffaSizes(game) : team ? [2, 4, 8, 16, 32] : [4, 8, 16, 32, 64];
           const cur = +f.max.value;
-          f.max.innerHTML = sizes.map((n) => `<option ${n === (sizes.includes(cur) ? cur : 8) ? 'selected' : ''}>${n}</option>`).join('');
+          f.max.innerHTML = sizes.map((n) => `<option ${n === (sizes.includes(cur) ? cur : team ? 2 : 8) ? 'selected' : ''}>${n}</option>`).join('');
           root.querySelector('#hours-field').hidden = format === 'ffa';
           root.querySelector('#starts-field').hidden = format !== 'ffa';
-          root.querySelector('#settings-slot').innerHTML = hasSettings(game) ? String(settingsPicker(game, format === 'ffa' ? 'ffa' : '1v1')) : '';
+          root.querySelector('#settings-slot').innerHTML = hasSettings(game) ? String(settingsPicker(game, format === 'ffa' ? 'ffa' : `${teamSize}v${teamSize}`)) : '';
           readSettings = bindSettingsPicker(root, game);
         };
         const preset = () => {
-          const p = PRESETS[format]?.[f.max.value];
+          const p = teamSize > 1 ? null : PRESETS[format]?.[f.max.value];
           if (p) { f.ghs.value = p[0].join(', '); f.ngn.value = p[1].join(', '); }
           hint.textContent = fmtHint();
           f.freeSeats.value = format === 'ffa' ? f.max.value : Math.max(1, Math.floor(+f.max.value / 4));
@@ -452,6 +472,8 @@ async function tournaments(body, redraw) {
               earlyTier: f.earlyTier.value, freeSeats: num('freeSeats'),
               entryFee: Math.round(num('fee') * 100), prizes: { GHS: ghs, NGN: ngn },
               settings: readSettings(),
+              teamSize,
+              mvpPrizes: teamSize > 1 && num('mvpGhs') > 0 ? { GHS: [Math.round(num('mvpGhs') * 100)], NGN: [Math.round(num('mvpNgn') * 100)] } : undefined,
               startsAt: format === 'ffa' ? new Date(f.startsAt.value).toISOString() : undefined,
             });
             close(); toast('Tournament created'); redraw();

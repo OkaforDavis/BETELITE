@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"os"
 	"os/signal"
@@ -225,12 +226,33 @@ func setupStatic(app *fiber.App) {
 			},
 		}})
 	})
+	// The app itself is hosted on GitHub Releases (free, no bandwidth limit);
+	// android.json names it. Old links and the app's update button land here.
+	apkURL := func() string {
+		var info struct {
+			URL string `json:"url"`
+		}
+		if b, err := os.ReadFile("./static/download/android.json"); err == nil {
+			json.Unmarshal(b, &info)
+		}
+		return info.URL
+	}
+	app.Get("/download/crestarena.apk", func(c *fiber.Ctx) error { return c.Redirect("/download/android", fiber.StatusFound) })
 	app.Get("/download/android", func(c *fiber.Ctx) error {
+		if u := apkURL(); strings.HasPrefix(u, "https://") {
+			c.Set("Cache-Control", "no-cache")
+			return c.Redirect(u, fiber.StatusFound)
+		}
 		c.Set("Content-Type", "application/vnd.android.package-archive")
 		c.Set("Content-Disposition", `attachment; filename="CrestArena.apk"`)
 		c.Set("Cache-Control", "no-cache")
 		return c.SendFile("./static/download/crestarena.apk")
 	})
+	// Game art, icons and holiday pictures rarely change: let browsers keep
+	// them for a week instead of downloading them on every visit.
+	for _, dir := range []string{"/games", "/icons", "/holiday"} {
+		app.Static(dir, "./static"+dir, fiber.Static{MaxAge: 7 * 24 * 3600})
+	}
 	app.Static("/", "./static")
 
 	// SPA fallback: any other non-API path renders the app (deep links like /match/123).

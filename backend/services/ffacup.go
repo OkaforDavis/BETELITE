@@ -87,7 +87,8 @@ func CanManageCup(hostID, uid string, admin bool) bool {
 func cupPlayers(ctx context.Context, q interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, tid string) ([]string, error) {
-	rows, err := q.Query(ctx, "SELECT user_id FROM tournament_players WHERE tournament_id = $1", tid)
+	// Team cups: every player of every team (and solo players still waiting).
+	rows, err := q.Query(ctx, "SELECT user_id FROM tournament_players WHERE tournament_id = $1 UNION SELECT user_id FROM tournament_team_players WHERE tournament_id = $1", tid)
 	if err != nil {
 		return nil, err
 	}

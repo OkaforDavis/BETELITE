@@ -63,15 +63,17 @@ type tournamentView struct {
 	CanManage        bool                    `json:"canManage,omitempty"` // may post the room / the result
 	FFA              *services.FFAState      `json:"ffa,omitempty"`       // Free-for-All: room host and result reports
 	HasResult        bool                    `json:"hasResult,omitempty"` // a final scoreboard was uploaded
+	TeamSize         int                     `json:"teamSize,omitempty"`  // team cups: players per team (counts are teams)
+	Teams            *services.TeamCupState  `json:"teams,omitempty"`     // team cups: teams, solo pool, MVP
 }
 
 const tournamentSelect = `SELECT t.id, t.name, t.game, t.format, COALESCE(t.icon,''), t.entry_fee, t.currency, t.max_players,
 	(SELECT COUNT(*) FROM tournament_players p WHERE p.tournament_id = t.id), t.status, t.current_round, t.round_hours,
-	t.prize_split, t.prize_pool, EXISTS(SELECT 1 FROM tournament_players p WHERE p.tournament_id = t.id AND p.user_id = $1),
+	t.prize_split, t.prize_pool, (EXISTS(SELECT 1 FROM tournament_players p WHERE p.tournament_id = t.id AND p.user_id = $1) OR EXISTS(SELECT 1 FROM tournament_team_players p WHERE p.tournament_id = t.id AND p.user_id = $1)),
 	COALESCE(t.winner_id,''), t.created_at, t.started_at, t.prizes, t.members_only_until, t.early_tier, t.free_seats,
 	(SELECT COUNT(*) FROM tournament_players p WHERE p.tournament_id = t.id AND p.free_entry),
 	COALESCE(t.host_id,''), COALESCE((SELECT username FROM users h WHERE h.id = t.host_id),''), t.host_pool, t.host_fee, t.fill_deadline, t.members_only, COALESCE(t.description,''), COALESCE(t.cover_url,''),
-	t.settings, t.starts_at, COALESCE(t.created_by,''), EXISTS(SELECT 1 FROM tournament_results r WHERE r.tournament_id = t.id) FROM tournaments t`
+	t.settings, t.starts_at, COALESCE(t.created_by,''), EXISTS(SELECT 1 FROM tournament_results r WHERE r.tournament_id = t.id), t.team_size FROM tournaments t`
 
 func scanTournament(row pgx.Row) (*tournamentView, error) {
 	var t tournamentView
@@ -80,7 +82,7 @@ func scanTournament(row pgx.Row) (*tournamentView, error) {
 	if err := row.Scan(&t.ID, &t.Name, &t.Game, &t.Format, &t.Icon, &t.EntryFee, &t.Currency, &t.MaxPlayers, &t.PlayerCount,
 		&t.Status, &t.CurrentRound, &t.RoundHours, &split, &seed, &t.Joined, &t.WinnerID, &t.CreatedAt, &t.StartedAt, &fixed, &t.MembersOnlyUntil,
 		&t.EarlyTier, &t.FreeSeats, &t.FreeTaken, &t.HostID, &t.HostName, &t.HostPool, &t.HostFee, &t.FillDeadline, &t.MembersOnly, &t.Description, &t.CoverURL,
-		&settings, &t.StartsAt, &t.CreatedBy, &t.HasResult); err != nil {
+		&settings, &t.StartsAt, &t.CreatedBy, &t.HasResult, &t.TeamSize); err != nil {
 		return nil, err
 	}
 	t.Settings = services.ParseSettings(settings)
@@ -99,6 +101,9 @@ func scanTournament(row pgx.Row) (*tournamentView, error) {
 	t.Prizes = services.PrizeAmounts(t.EntryFee, int64(t.MaxPlayers), seed, t.PrizeSplit)
 	if g := services.GameByID(t.Game); g != nil {
 		t.GameName = g.Short
+	}
+	if t.TeamSize <= 1 {
+		t.TeamSize = 0
 	}
 	return &t, nil
 }
@@ -303,6 +308,11 @@ func SetupTournamentRoutes(api fiber.Router) {
 				return fail(c, err)
 			}
 		}
+		if t.TeamSize > 1 {
+			if t.Teams, err = services.GetTeamCup(ctx, t.ID, middleware.GetUID(c)); err != nil {
+				return fail(c, err)
+			}
+		}
 		var sponsor *services.Sponsor
 		// Host cups and CrestArena's own cups (e.g. the End-of-Month Platter) can both have a sponsor.
 		sponsor = services.GetSponsor(ctx, t.ID, (t.HostID != "" && t.HostID == middleware.GetUID(c)) || middleware.HasPerm(c, services.PermCups))
@@ -422,6 +432,30 @@ func SetupTournamentRoutes(api fiber.Router) {
 		if status != "open" {
 			return utils.SendError(c, 409, "Registration for this tournament is closed")
 		}
+		if size := services.CupTeamSize(ctx, tx, tid); size > 1 {
+			// Team cup: a captain enters a saved team, or a player joins solo.
+			var in struct {
+				TeamID  string   `json:"teamId"`
+				Players []string `json:"players"`
+			}
+			c.BodyParser(&in)
+			started, err := services.JoinTeamCup(ctx, tx, tid, uid, game, in.TeamID, in.Players, maxPlayers, size)
+			if err != nil {
+				return fail(c, err)
+			}
+			if started {
+				if err := services.StartTournament(ctx, tx, tid); err != nil {
+					return fail(c, err)
+				}
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return fail(c, err)
+			}
+			if started {
+				go notifyTournamentStart(tid, name)
+			}
+			return utils.SendSuccess(c, fiber.Map{"started": started})
+		}
 		if err := services.RequireGameProfile(ctx, tx, uid, game); err != nil {
 			return fail(c, err)
 		}
@@ -532,6 +566,17 @@ func SetupTournamentRoutes(api fiber.Router) {
 		if status != "open" {
 			return utils.SendError(c, 409, "You can't leave after the tournament has started")
 		}
+		if size := services.CupTeamSize(ctx, tx, tid); size > 1 {
+			var maxTeams int
+			tx.QueryRow(ctx, "SELECT max_players FROM tournaments WHERE id = $1", tid).Scan(&maxTeams)
+			if err := services.LeaveTeamCup(ctx, tx, tid, uid, maxTeams, size); err != nil {
+				return fail(c, err)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return fail(c, err)
+			}
+			return utils.SendSuccess(c, fiber.Map{})
+		}
 		tag, err := tx.Exec(ctx, "DELETE FROM tournament_players WHERE tournament_id = $1 AND user_id = $2", tid, uid)
 		if err != nil {
 			return fail(c, err)
@@ -569,7 +614,7 @@ func notifyTournamentEdit(tid, editor, what string) {
 
 func notifyTournamentStart(tid, name string) {
 	ctx := context.Background()
-	rows, err := db.Pool.Query(ctx, "SELECT user_id FROM tournament_players WHERE tournament_id = $1", tid)
+	rows, err := db.Pool.Query(ctx, "SELECT user_id FROM tournament_players WHERE tournament_id = $1 UNION SELECT user_id FROM tournament_team_players WHERE tournament_id = $1 AND captain_id IS NOT NULL", tid)
 	if err != nil {
 		return
 	}
