@@ -197,3 +197,16 @@ func SendEvent(hub *Hub, uid, event string, data interface{}) {
 	}
 	hub.SendToUser(uid, msg)
 }
+
+// RoomEvent sends a JSON event to every client that joined room:<room>.
+func RoomEvent(hub *Hub, room, event string, data interface{}) {
+	dataBytes, err := json.Marshal(data)
+	if err != nil {
+		return
+	}
+	msg, err := json.Marshal(WSMessage{Event: event, Data: dataBytes})
+	if err != nil {
+		return
+	}
+	hub.BroadcastToRoom("room:"+room, msg)
+}

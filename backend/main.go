@@ -64,6 +64,9 @@ func main() {
 	ws.OnOnline = services.OnUserOnline
 	go services.CheckServerIPOnStart() // which address this update sends from (Flutterwave whitelist)
 	ws.CanChat = func(uid, room string) bool {
+		if strings.HasPrefix(room, "community_") {
+			return false // community chat goes through the API (saved, moderated)
+		}
 		if !strings.HasPrefix(room, "stream:") {
 			return true // match rooms: opponents can always talk
 		}
@@ -120,6 +123,7 @@ func main() {
 	routes.SetupTeamRoutes(api)
 	routes.SetupClipRoutes(api)
 	routes.SetupSocialRoutes(api)
+	routes.SetupCommunityRoutes(api)
 	routes.SetupSponsorRoutes(api)
 	routes.SetupTournamentRoutes(api)
 	routes.SetupMembershipRoutes(api)

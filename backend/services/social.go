@@ -100,6 +100,7 @@ type ChatMember struct {
 	Avatar   string `json:"avatarUrl"`
 	Online   bool   `json:"online"`
 	Host     bool   `json:"host,omitempty"`
+	Mod      bool   `json:"mod,omitempty"` // community moderator
 }
 
 func GetCupChat(ctx context.Context, tid, uid string, admin bool) (*CupChat, error) {
@@ -186,7 +187,8 @@ func SendCupChat(ctx context.Context, tid, uid string, admin bool, body string) 
 
 // ── Direct messages ──────────────────────────────────────────────────
 
-// canDM: they share a cup, a match or a team, or the other one wrote first.
+// canDM: they share a cup, a match, a team or a game community, or the other
+// one wrote first.
 func canDM(ctx context.Context, from, to string) error {
 	if from == to {
 		return userErr(400, "That's you")
@@ -202,10 +204,11 @@ func canDM(ctx context.Context, from, to string) error {
 		OR EXISTS(SELECT 1 FROM tournament_players a JOIN tournament_players b ON a.tournament_id = b.tournament_id WHERE a.user_id = $1 AND b.user_id = $2)
 		OR EXISTS(SELECT 1 FROM matches WHERE (home_id = $1 AND away_id = $2) OR (home_id = $2 AND away_id = $1))
 		OR EXISTS(SELECT 1 FROM lineups a JOIN lineups b ON a.ref = b.ref WHERE a.user_id = $1 AND b.user_id = $2)
-		OR EXISTS(SELECT 1 FROM team_members a JOIN team_members b ON a.team_id = b.team_id WHERE a.user_id = $1 AND b.user_id = $2 AND a.status = 'active' AND b.status = 'active')`,
+		OR EXISTS(SELECT 1 FROM team_members a JOIN team_members b ON a.team_id = b.team_id WHERE a.user_id = $1 AND b.user_id = $2 AND a.status = 'active' AND b.status = 'active')
+		OR EXISTS(SELECT 1 FROM community_members a JOIN community_members b ON a.game = b.game WHERE a.user_id = $1 AND b.user_id = $2)`,
 		from, to).Scan(&ok)
 	if !ok {
-		return userErr(403, "You can message players you've played, share a cup or team with, or who messaged you first")
+		return userErr(403, "You can message players you've played, share a cup, team or game community with, or who messaged you first")
 	}
 	return nil
 }

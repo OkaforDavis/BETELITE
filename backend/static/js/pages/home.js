@@ -36,6 +36,12 @@ export default async function home(view) {
           <div class="grow"><div class="h3">${t}</div><div class="small muted">${s}</div></div>${ic('chevronRight', 'chev')}</button>`)}</div>
       </section>` : ''}
 
+      <section class="section" aria-labelledby="comms">
+        <div class="section-head"><h2 class="h2" id="comms">Communities</h2><a href="/communities">See all</a></div>
+        <p class="small muted" style="margin:-4px 0 10px">Chat with players of your game, find squad mates and see who's online.</p>
+        <div id="communities">${sk.rows(1)}</div>
+      </section>
+
       <section class="section" aria-labelledby="tourn">
         <div class="section-head"><h2 class="h2" id="tourn">Open tournaments</h2><a href="/tournaments">See all</a></div>
         <div id="tournaments">${sk.tournamentCards(1)}</div>
@@ -62,6 +68,7 @@ export default async function home(view) {
     }));
 
     showOnlineCount(view);
+    import('./communities.js').then((m) => m.communityStrip(view.querySelector('#communities'))).catch(() => {});
     loadTournaments();
     loadLive();
   };
