@@ -951,3 +951,4 @@ img { -webkit-user-drag: none; }
 .chip.static svg { width: 14px; height: 14px; }
 .icon-btn.sm { width: 32px; height: 32px; border-radius: 9px; }
 .icon-btn.sm svg { width: 18px; height: 18px; }
+.team-card.mine { border-color: var(--brand-line); }

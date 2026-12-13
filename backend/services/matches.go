@@ -111,7 +111,9 @@ SELECT m.id, m.kind, m.game, m.home_id, COALESCE(hu.username,''), COALESCE(hg.ga
        m.created_at, m.settled_at, m.third_place,
        CASE WHEN m.status = 'ready' THEN COALESCE(m.end_requested_by,'') ELSE '' END, m.end_requested_at, COALESCE(m.end_reason,''),
        COALESCE(m.settings, e.settings, t.settings),
-       COALESCE(m.challenge_id,''), COALESCE(e.team_size,1), COALESCE(e.home_team,''), COALESCE(e.away_team,'')
+       COALESCE(m.challenge_id,''), COALESCE(e.team_size, t.team_size, 1),
+       COALESCE(e.home_team, (SELECT tt.team_name FROM tournament_team_players tt WHERE tt.tournament_id = m.tournament_id AND tt.user_id = m.home_id), ''),
+       COALESCE(e.away_team, (SELECT tt.team_name FROM tournament_team_players tt WHERE tt.tournament_id = m.tournament_id AND tt.user_id = m.away_id), '')
 FROM matches m
 LEFT JOIN users hu ON hu.id = m.home_id
 LEFT JOIN users au ON au.id = m.away_id

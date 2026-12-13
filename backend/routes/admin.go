@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -418,6 +419,8 @@ func SetupAdminRoutes(api fiber.Router) {
 			FreeSeats  *int                    `json:"freeSeats"`  // max free-plan seats; default 25%
 			Settings   *services.MatchSettings `json:"settings"`   // room settings (CODM)
 			StartsAt   *time.Time              `json:"startsAt"`   // Free-for-All cups: when the room opens
+			TeamSize   int                     `json:"teamSize"`   // team cups: 2 = 2v2 ... (prizes are per player)
+			MVPPrizes  services.FixedPrizes    `json:"mvpPrizes"`  // team cups: what the MVP gets instead of their share
 		}
 		if err := c.BodyParser(&req); err != nil {
 			return utils.SendError(c, 400, "Invalid request")
@@ -441,7 +444,11 @@ func SetupAdminRoutes(api fiber.Router) {
 			}
 			req.Settings = s
 		} else {
-			s, err := services.CleanSettings(req.Game, req.Settings, "")
+			size := ""
+			if req.TeamSize > 1 {
+				size = fmt.Sprintf("%dv%d", req.TeamSize, req.TeamSize)
+			}
+			s, err := services.CleanSettings(req.Game, req.Settings, size)
 			if err != nil {
 				return fail(c, err)
 			}
@@ -449,6 +456,19 @@ func SetupAdminRoutes(api fiber.Router) {
 		}
 		if req.Currency != "GHS" {
 			req.Currency = "NGN"
+		}
+		if req.TeamSize <= 1 {
+			req.TeamSize, req.MVPPrizes = 1, nil
+		} else {
+			if !slices.Contains(services.TeamSizesFor(req.Game), req.TeamSize) {
+				return utils.SendError(c, 400, fmt.Sprintf("%s has no %dv%d", services.GameByID(req.Game).Short, req.TeamSize, req.TeamSize))
+			}
+			if req.Format == "ffa" {
+				return utils.SendError(c, 400, "Team cups are played as matches between teams, not Free-for-All")
+			}
+			if req.EntryFee != 0 {
+				return utils.SendError(c, 400, "Team cups are free to enter")
+			}
 		}
 		if req.MaxPlayers < 2 || req.MaxPlayers > 64 {
 			return utils.SendError(c, 400, "Players must be between 2 and 64")
@@ -477,6 +497,9 @@ func SetupAdminRoutes(api fiber.Router) {
 		if req.FreeSeats != nil {
 			freeSeats = *req.FreeSeats
 		}
+		if req.TeamSize > 1 {
+			freeSeats = req.MaxPlayers // seat caps are for solo cups; every team player uses an entry
+		}
 		if freeSeats < 1 || freeSeats > req.MaxPlayers {
 			return utils.SendError(c, 400, "Free seats must be between 1 and the number of players")
 		}
@@ -484,7 +507,7 @@ func SetupAdminRoutes(api fiber.Router) {
 			req.EntryFee = 0
 		}
 
-		var prizesJSON, splitJSON any
+		var prizesJSON, splitJSON, mvpJSON any
 		if req.EntryFee == 0 {
 			// Prize tournament: fixed prizes in both currencies, paid by us.
 			places := req.Prizes.Places()
@@ -506,6 +529,16 @@ func SetupAdminRoutes(api fiber.Router) {
 			}
 			b, _ := json.Marshal(map[string][]int64{"GHS": req.Prizes["GHS"], "NGN": req.Prizes["NGN"]})
 			prizesJSON = string(b)
+			if len(req.MVPPrizes) > 0 {
+				for _, cur := range []string{"GHS", "NGN"} {
+					m := req.MVPPrizes[cur]
+					if len(m) != 1 || m[0] < req.Prizes[cur][0] {
+						return utils.SendError(c, 400, "Set one MVP prize in both cedis and naira, at least the 1st-place share")
+					}
+				}
+				b, _ := json.Marshal(map[string][]int64{"GHS": req.MVPPrizes["GHS"], "NGN": req.MVPPrizes["NGN"]})
+				mvpJSON = string(b)
+			}
 		} else {
 			if len(req.PrizeSplit) == 0 {
 				req.PrizeSplit = services.DefaultSplit(req.Format)
@@ -533,10 +566,10 @@ func SetupAdminRoutes(api fiber.Router) {
 		}
 		ctx := c.Context()
 		id := utils.GenerateTournamentID()
-		_, err := db.Pool.Exec(ctx, `INSERT INTO tournaments (id, name, game, mode, format, icon, entry_fee, currency, max_players, prize_pool, prize_split, prizes, round_hours, members_only_until, created_by, status, early_tier, free_seats, settings, starts_at)
-			VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,0,$9::jsonb,$10::jsonb,$11,$12,$13,'open',$14,$15,$16::jsonb,$17)`,
+		_, err := db.Pool.Exec(ctx, `INSERT INTO tournaments (id, name, game, mode, format, icon, entry_fee, currency, max_players, prize_pool, prize_split, prizes, round_hours, members_only_until, created_by, status, early_tier, free_seats, settings, starts_at, team_size, mvp_prizes)
+			VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,0,$9::jsonb,$10::jsonb,$11,$12,$13,'open',$14,$15,$16::jsonb,$17,$18,$19::jsonb)`,
 			id, req.Name, req.Game, req.Format, req.Icon, req.EntryFee, req.Currency, req.MaxPlayers, splitJSON, prizesJSON, req.RoundHours, membersUntil, middleware.GetUID(c),
-			req.EarlyTier, freeSeats, services.SettingsJSON(req.Settings), req.StartsAt)
+			req.EarlyTier, freeSeats, services.SettingsJSON(req.Settings), req.StartsAt, req.TeamSize, mvpJSON)
 		if err != nil {
 			return fail(c, err)
 		}
@@ -545,6 +578,18 @@ func SetupAdminRoutes(api fiber.Router) {
 			go announceEarlySignup(id, req.Name, req.EarlyTier)
 		}
 		return utils.SendSuccess(c, fiber.Map{"tournamentId": id})
+	})
+
+	// Team cups: pick the winning team's MVP (paid the MVP prize instead of their share).
+	admin.Post("/tournaments/:id/mvp", middleware.RequirePerm(services.PermCups), func(c *fiber.Ctx) error {
+		var in struct {
+			UserID string `json:"userId"`
+		}
+		c.BodyParser(&in)
+		if err := services.SetCupMVP(c.Context(), middleware.GetUID(c), c.Params("id"), in.UserID); err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{})
 	})
 
 	// Cancel an open tournament: entries, and a host's pool and fee, are refunded.

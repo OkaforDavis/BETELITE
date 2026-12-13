@@ -118,6 +118,13 @@ func StartTournament(ctx context.Context, tx pgx.Tx, tournamentID string) error 
 	}
 	rows.Close()
 	rand.Shuffle(len(players), func(i, j int) { players[i], players[j] = players[j], players[i] })
+	if CupTeamSize(ctx, tx, tournamentID) > 1 {
+		var name string
+		tx.QueryRow(ctx, "SELECT name FROM tournaments WHERE id = $1", tournamentID).Scan(&name)
+		if err := dropUnplacedSolos(ctx, tx, tournamentID, name); err != nil {
+			return err
+		}
+	}
 
 	now := time.Now()
 	roundLen := time.Duration(hours) * time.Hour
@@ -127,7 +134,7 @@ func StartTournament(ctx context.Context, tx pgx.Tx, tournamentID string) error 
 		for r, pairs := range roundRobin(players) {
 			deadline := now.Add(time.Duration(r+1) * roundLen)
 			for slot, p := range pairs {
-				if _, err := CreateMatch(ctx, tx, "tournament", game, p[0], p[1], "", tournamentID, r+1, slot, deadline); err != nil {
+				if _, err := createCupMatch(ctx, tx, tournamentID, game, p[0], p[1], r+1, slot, deadline); err != nil {
 					return err
 				}
 			}
@@ -178,7 +185,7 @@ func createKnockoutRound(ctx context.Context, tx pgx.Tx, tournamentID, game stri
 		if i+1 < len(players) {
 			away = players[i+1]
 		}
-		if _, err := CreateMatch(ctx, tx, "tournament", game, players[i], away, "", tournamentID, round, i/2, deadline); err != nil {
+		if _, err := createCupMatch(ctx, tx, tournamentID, game, players[i], away, round, i/2, deadline); err != nil {
 			return err
 		}
 	}
@@ -332,7 +339,7 @@ func advanceTournament(ctx context.Context, tournamentID string) error {
 			return err
 		}
 		if len(thirdPair) == 2 {
-			id, err := CreateMatch(ctx, tx, "tournament", game, thirdPair[0], thirdPair[1], "", tournamentID, next, 1, deadline)
+			id, err := createCupMatch(ctx, tx, tournamentID, game, thirdPair[0], thirdPair[1], next, 1, deadline)
 			if err != nil {
 				return err
 			}
@@ -461,6 +468,9 @@ func finishTournament(ctx context.Context, tx pgx.Tx, tournamentID string, order
 	if err := tx.QueryRow(ctx, "SELECT entry_fee, prize_pool, prize_split, format, name, currency, prizes, COALESCE(host_id,'') FROM tournaments WHERE id = $1", tournamentID).
 		Scan(&entryFee, &seed, &splitJSON, &format, &name, &currency, &fixedJSON, &host); err != nil {
 		return err
+	}
+	if fixed := ParseFixedPrizes(fixedJSON); fixed != nil && CupTeamSize(ctx, tx, tournamentID) > 1 {
+		return finishTeamCup(ctx, tx, tournamentID, name, order, fixed)
 	}
 	if fixed := ParseFixedPrizes(fixedJSON); fixed != nil {
 		// A host cup's prizes exist only in the host's currency; other
@@ -593,7 +603,7 @@ func advanceSwiss(ctx context.Context, tx pgx.Tx, tournamentID, game, name strin
 	next := round + 1
 	deadline := time.Now().Add(time.Duration(hours) * time.Hour)
 	for slot, p := range pairs {
-		if _, err := CreateMatch(ctx, tx, "tournament", game, p[0], p[1], "", tournamentID, next, slot, deadline); err != nil {
+		if _, err := createCupMatch(ctx, tx, tournamentID, game, p[0], p[1], next, slot, deadline); err != nil {
 			return err
 		}
 	}

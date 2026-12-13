@@ -205,6 +205,7 @@ func canDM(ctx context.Context, from, to string) error {
 		OR EXISTS(SELECT 1 FROM matches WHERE (home_id = $1 AND away_id = $2) OR (home_id = $2 AND away_id = $1))
 		OR EXISTS(SELECT 1 FROM lineups a JOIN lineups b ON a.ref = b.ref WHERE a.user_id = $1 AND b.user_id = $2)
 		OR EXISTS(SELECT 1 FROM team_members a JOIN team_members b ON a.team_id = b.team_id WHERE a.user_id = $1 AND b.user_id = $2 AND a.status = 'active' AND b.status = 'active')
+		OR EXISTS(SELECT 1 FROM tournament_team_players a JOIN tournament_team_players b ON a.tournament_id = b.tournament_id WHERE a.user_id = $1 AND b.user_id = $2)
 		OR EXISTS(SELECT 1 FROM community_members a JOIN community_members b ON a.game = b.game WHERE a.user_id = $1 AND b.user_id = $2)`,
 		from, to).Scan(&ok)
 	if !ok {

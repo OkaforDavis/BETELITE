@@ -167,6 +167,13 @@ func EntryUsage(ctx context.Context, q querier, uid string) (*Usage, error) {
 		WHERE tp.user_id = $1 AND tp.joined_at >= $2 AND t.status <> 'cancelled' AND t.entry_fee = 0 AND t.host_id IS NULL`, uid, from).Scan(&u.Used); err != nil {
 		return nil, err
 	}
+	// Team cups: every player uses an entry (captains are counted above).
+	var team int
+	if err := q.QueryRow(ctx, `SELECT COUNT(*) FROM tournament_team_players tp JOIN tournaments t ON t.id = tp.tournament_id
+		WHERE tp.user_id = $1 AND tp.captain_id IS DISTINCT FROM tp.user_id AND tp.joined_at >= $2 AND t.status <> 'cancelled' AND t.entry_fee = 0 AND t.host_id IS NULL`, uid, from).Scan(&team); err != nil {
+		return nil, err
+	}
+	u.Used += team
 	u.Left = max(u.Allowed-u.Used, 0)
 	return u, nil
 }

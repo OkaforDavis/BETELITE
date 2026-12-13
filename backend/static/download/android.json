@@ -2,5 +2,6 @@
   "versionCode": 8,
   "versionName": "1.4.2",
   "sizeMB": 13.2,
-  "notes": "Streaming: keeps going when you open your game or other apps (until you tap Stop). Picture adjusts to your phone's heat and internet every few seconds, uses your phone's video chip, and shows stream health."
+  "notes": "Streaming: keeps going when you open your game or other apps (until you tap Stop). Picture adjusts to your phone's heat and internet every few seconds, uses your phone's video chip, and shows stream health.",
+  "url": "https://github.com/OkaforDavis/BETELITE/releases/download/app-v1.4.2/CrestArena.apk"
 }

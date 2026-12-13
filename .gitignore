@@ -38,3 +38,6 @@ package-lock.json
 
 # Local test artefacts
 index.legacy.html
+
+# The Android app is hosted on GitHub Releases (android/publish.py)
+backend/static/download/*.apk
