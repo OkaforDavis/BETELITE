@@ -89,6 +89,13 @@ func (h *Hub) JoinRoom(client *Client, room string) {
 	h.Join <- &RoomAction{Client: client, Room: room}
 }
 
+// InRoom reports whether the client has joined the room.
+func (h *Hub) InRoom(client *Client, room string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.Rooms[room][client]
+}
+
 // LeaveRoom removes a client from a room
 func (h *Hub) LeaveRoom(client *Client, room string) {
 	h.Leave <- &RoomAction{Client: client, Room: room}

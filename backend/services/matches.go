@@ -798,10 +798,27 @@ func announceResult(m *MatchView) {
 	}
 }
 
+// broadcastMatch tells the players (and team-mates in a lineup) that their
+// match changed, plus anyone who has the match page open (room match:<id>).
+// It used to go to everyone online, which wasted data and showed every
+// dispute to people who weren't in the match.
 func broadcastMatch(m *MatchView) {
-	if Hub != nil {
-		ws.BroadcastEvent(Hub, "match_update", m)
+	if Hub == nil {
+		return
 	}
+	sent := map[string]bool{}
+	send := func(uid string) {
+		if uid != "" && !sent[uid] {
+			sent[uid] = true
+			ws.SendEvent(Hub, uid, "match_update", m)
+		}
+	}
+	send(m.HomeID)
+	send(m.AwayID)
+	for _, p := range append(append([]LineupPlayer{}, m.HomeLineup...), m.AwayLineup...) {
+		send(p.UserID)
+	}
+	ws.RoomEvent(Hub, "match:"+m.ID, "match_update", m)
 }
 
 // FormatMoney renders minor units (kobo/pesewas) as "₦1,500".

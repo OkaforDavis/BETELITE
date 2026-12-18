@@ -157,6 +157,7 @@ func SetupStreamRoutes(api fiber.Router, hub *ws.Hub) {
 		streamsMu.Lock()
 		streams[s.ID] = s
 		streamsMu.Unlock()
+		saveStream(s)
 		ws.BroadcastEvent(hub, "stream_start", s)
 		return utils.SendSuccess(c, fiber.Map{"stream": s})
 	})
@@ -197,11 +198,15 @@ func SetupStreamRoutes(api fiber.Router, hub *ws.Hub) {
 		if isHost && req.Device == "app" {
 			identity = uid + "#app"
 			streamsMu.Lock()
-			if s.appKey == "" {
+			fresh := s.appKey == ""
+			if fresh {
 				s.appKey = utils.GenerateBaseID() + utils.GenerateBaseID()
 			}
 			appKey = s.appKey
 			streamsMu.Unlock()
+			if fresh {
+				saveStream(s)
+			}
 		}
 		yes, no := true, false
 		grant := &auth.VideoGrant{RoomJoin: true, Room: s.ID, CanPublishData: &yes, CanPublish: &no}

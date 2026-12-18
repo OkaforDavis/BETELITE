@@ -18,7 +18,7 @@ export async function mountChat(view, m, uid, opp) {
   if (cache.has(m.id)) render(el, m.id);
   await refresh(m.id);
   // Keep "online" up to date and catch messages missed while reconnecting.
-  const timer = setInterval(() => { if (!el.isConnected) clearInterval(timer); else refresh(m.id); }, 30000);
+  const timer = setInterval(() => { if (!el.isConnected) clearInterval(timer); else if (document.visibilityState === 'visible') refresh(m.id); }, 30000);
 }
 
 async function refresh(id) {

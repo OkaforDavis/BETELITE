@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"time"
 
 	"betelite-go/db"
 )
@@ -57,7 +58,19 @@ func IsDeleted(ctx context.Context, uid string) bool {
 	if db.Pool == nil {
 		return false
 	}
+	// Runs on every signed-in request: remember "not deleted" for 20 seconds
+	// instead of asking the database each time.
+	if t, ok := notDeleted.Load(uid); ok && time.Since(t.(time.Time)) < 20*time.Second {
+		return false
+	}
 	var deleted bool
 	db.Pool.QueryRow(ctx, "SELECT deleted_at IS NOT NULL FROM users WHERE id = $1", uid).Scan(&deleted)
+	if deleted {
+		notDeleted.Delete(uid)
+	} else {
+		notDeleted.Store(uid, time.Now())
+	}
 	return deleted
 }
+
+var notDeleted sync.Map // uid → when we last saw the account was not deleted

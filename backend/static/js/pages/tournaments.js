@@ -77,6 +77,7 @@ export default async function tournaments(view) {
         <div id="settings-slot"></div>
         <label class="field" id="starts-field" hidden><span class="label">Start time</span><input class="input" type="datetime-local" name="startsAt">
           <span class="hint">Players get a reminder 15 minutes before. At start time, post the Room ID on your cup page.</span></label>
+        <p class="hint" id="full-hint">Your cup starts by itself as soon as every spot is taken.</p>
         <div class="grid-2" style="margin-top:14px">
           <label class="field"><span class="label">Players</span><select class="select" name="max" id="max"></select></label>
           <label class="field" style="margin-top:0" id="hours-field"><span class="label">Hours per round</span><select class="select" name="hours"><option>12</option><option selected>24</option><option>48</option></select></label></div>
@@ -133,6 +134,7 @@ export default async function tournaments(view) {
           }));
           root.querySelector('#hours-field').hidden = format === 'ffa';
           root.querySelector('#starts-field').hidden = format !== 'ffa';
+          root.querySelector('#full-hint').hidden = format === 'ffa';
           root.querySelector('#settings-slot').innerHTML = hasSettings(game) ? String(settingsPicker(game, format === 'ffa' ? 'ffa' : '1v1')) : '';
           readSettings = bindSettingsPicker(root, game);
         };

@@ -79,15 +79,21 @@ func main() {
 	ws.DisplayName = func(uid string) string { return services.Username(context.Background(), uid) }
 	ws.OnOnline = services.OnUserOnline
 	go services.CheckServerIPOnStart() // which address this update sends from (Flutterwave whitelist)
-	ws.CanChat = func(uid, room string) bool {
+	ws.CanChat = func(uid, room string) string {
 		if strings.HasPrefix(room, "community_") {
-			return false // community chat goes through the API (saved, moderated)
-		}
-		if !strings.HasPrefix(room, "stream:") {
-			return true // match rooms: opponents can always talk
+			return "Use the community chat box." // saved and moderated through the API
 		}
 		ctx := context.Background()
-		return services.HasPaidPlan(ctx, uid) || services.IsAdmin(ctx, uid)
+		if r := services.GetRestriction(ctx, uid); r.Muted() {
+			return "You can't chat right now: your account is muted, suspended or banned." // anywhere, not just the API chats
+		}
+		if !strings.HasPrefix(room, "stream:") {
+			return "" // match rooms: opponents can always talk
+		}
+		if services.HasPaidPlan(ctx, uid) || services.IsAdmin(ctx, uid) {
+			return ""
+		}
+		return "Chatting in live streams is for members. Get a plan to join the chat."
 	}
 
 	app.Use("/ws", func(c *fiber.Ctx) error {

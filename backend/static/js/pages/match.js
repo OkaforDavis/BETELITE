@@ -8,6 +8,7 @@ import { roomSlot, mountRoom } from '../room.js';
 import { chatSlot, mountChat } from '../chat.js';
 import { settingsBox } from '../roomsettings.js';
 import { lineupsBlock } from '../teams.js';
+import * as rt from '../realtime.js';
 
 const STEPS = ['Play', 'Result sent', 'Check', 'Final'];
 const stepIndex = { ready: 0, submitted: 1, disputed: 2, review: 2, confirmed: 3, void: 3 };
@@ -345,8 +346,9 @@ export default async function matchPage(view, { id }) {
   document.addEventListener('app_resume', onResume);
   document.addEventListener('match_update', onUpdate);
   document.addEventListener('match_room', onRoom);
+  rt.joinRoom('match:' + id); // live updates for this match only
   await load();
-  return () => { document.removeEventListener('app_resume', onResume); document.removeEventListener('match_update', onUpdate); document.removeEventListener('match_room', onRoom); };
+  return () => { document.removeEventListener('app_resume', onResume); document.removeEventListener('match_update', onUpdate); document.removeEventListener('match_room', onRoom); rt.leaveRoom('match:' + id); };
 }
 
 // Phone screenshots are often 2–5 MB PNGs. Re-encode large ones as a JPEG

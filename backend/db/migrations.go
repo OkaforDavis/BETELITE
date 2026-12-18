@@ -731,6 +731,18 @@ var migrations = []string{
 		checked_in_at TIMESTAMPTZ,
 		PRIMARY KEY (tournament_id, user_id)
 	);`,
+	// 36: live streams are remembered across updates (they used to live only
+	// in memory, so every deploy ended them).
+	`CREATE TABLE IF NOT EXISTS live_streams (
+		id TEXT PRIMARY KEY,
+		host_id TEXT NOT NULL,
+		host_name TEXT NOT NULL DEFAULT '',
+		title TEXT NOT NULL DEFAULT '',
+		game TEXT NOT NULL DEFAULT '',
+		match_id TEXT NOT NULL DEFAULT '',
+		started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		app_key TEXT NOT NULL DEFAULT ''
+	);`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.
