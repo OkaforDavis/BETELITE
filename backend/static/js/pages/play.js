@@ -8,6 +8,7 @@ import { needsConsent, consentGate } from '../consent.js';
 import { navigate } from '../router.js';
 import { refreshProfile, refreshCurrent } from '../app.js';
 import * as rt from '../realtime.js';
+import { sponsorButton, bindSponsorButtons } from '../sponsor.js';
 import { settingsPicker, bindSettingsPicker } from '../roomsettings.js';
 import { dotAvatar, onlineDots } from '../social.js';
 import { myTeams, sizesFor, sizeLabel, lineupPicker, bindLineupPicker, lineupSheet } from '../teams.js';
@@ -62,8 +63,9 @@ export default async function play(view, { query }) {
           </div>
           ${c.amount ? html`<div style="text-align:right">${c.kind === 'bounty' ? html`
             <span class="badge brand">${ic('zap')}Bounty</span>
-            <div class="h3 num brand-text" style="margin-top:4px">${money(c.prize, c.currency)}</div>
-            <div class="tiny muted">free to accept</div>` : html`
+            <div class="h3 num brand-text" style="margin-top:4px">${money(c.prize + (c.sponsorPot || 0), c.currency)}</div>
+            <div class="tiny muted">${c.sponsorPot ? html`incl. ${money(c.sponsorPot, c.currency)} from sponsors` : 'free to accept'}</div>
+            ${c.creatorId !== uid ? html`<div style="margin-top:6px">${sponsorButton(c.id, 'Sponsor')}</div>` : ''}` : html`
             <div class="h3 num">${money(c.amount, c.currency)}</div>
             <div class="tiny brand-text">Win ${money(c.prize, c.currency)}</div>`}
           </div>` : ''}
@@ -75,6 +77,7 @@ export default async function play(view, { query }) {
 
     body.querySelectorAll('[data-game]').forEach((b) => (b.onclick = () => { filter = b.dataset.game; drawOpen(); }));
     body.querySelectorAll('[data-accept]').forEach((b) => (b.onclick = () => accept(challenges.find((c) => c.id === b.dataset.accept), b)));
+    bindSponsorButtons(body, (id) => { const c = challenges.find((x) => x.id === id); return { currency: c.currency, pot: c.sponsorPot, players: c.teamSize > 1 ? c.teamName : c.creatorName + "'s bounty" }; }, drawOpen);
     body.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = async () => {
       const c = challenges.find((x) => x.id === b.dataset.cancel);
       const msg = c?.kind === 'bounty' ? 'Your bounty and the hosting fee go straight back to your wallet.' : c?.amount ? 'Your stake goes straight back to your wallet.' : 'Nobody has accepted yet.';
@@ -298,7 +301,7 @@ function createFreeOrBounty(onDone) {
             <li class="ok">${ic('check')}<span>${kind === 'bounty' ? 'If they beat you, their players <b>split the bounty</b> equally. Win or draw and it comes back to you.' : 'The other captain has 15 minutes to dispute, then the result is final'}</span></li>`);
         } else rules.innerHTML = String(kind === 'bounty' ? html`
           <li class="ok">${ic('check')}<span>Anyone can accept <b>for free</b>. If they beat you, they take the bounty.</span></li>
-          <li class="ok">${ic('check')}<span>If you win or draw, the bounty <b>comes back to you</b>. You can never win money from a bounty.</span></li>
+          <li class="ok">${ic('check')}<span>If you win or draw, your bounty <b>comes back to you</b>. Others can <b>sponsor</b> your bounty: the winner of the match gets the sponsors' money.</span></li>
           <li class="ok">${ic('check')}<span>The ${feePct}% hosting fee is kept only if the match is played. Cancelled or expired bounties are refunded in full.</span></li>
           <li class="ok">${ic('check')}<span>Upload the <b>final result screen</b> showing both names within 3 hours</span></li>` : html`
           <li class="ok">${ic('check')}<span>Play a <b>1v1 against a real player</b> (not vs AI, bots or a scenario)</span></li>

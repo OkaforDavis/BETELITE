@@ -68,6 +68,9 @@ func CloseOpenChallenges(ctx context.Context, tx pgx.Tx, uid, except string) ([]
 		switch {
 		case o.kind == "bounty" && o.amount+o.fee > 0:
 			err = AdjustBalance(ctx, tx, uid, o.amount+o.fee, "bounty_refund", o.id)
+			if err == nil {
+				err = RefundBountySponsors(ctx, tx, o.id, true, "The bounty you sponsored was closed by its host.")
+			}
 		case o.amount > 0:
 			err = AdjustBalance(ctx, tx, uid, o.amount, "wager_refund", o.id)
 		}

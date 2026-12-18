@@ -35,6 +35,7 @@ type challengeView struct {
 	Amount          int64                   `json:"amount"`
 	Currency        string                  `json:"currency"`
 	Prize           int64                   `json:"prize"`
+	SponsorPot      int64                   `json:"sponsorPot,omitempty"` // added by people not playing
 	CreatedAt       time.Time               `json:"createdAt"`
 	Settings        *services.MatchSettings `json:"settings,omitempty"` // room settings the poster picked (CODM)
 	TeamSize        int                     `json:"teamSize,omitempty"` // 2 = 2v2 ...
@@ -88,6 +89,7 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 					ch.GameName = g.Short
 				}
 				if ch.Kind == "bounty" {
+					ch.SponsorPot = services.SponsorPot(c.Context(), db.Pool, ch.ID)
 					ch.Prize = ch.Amount // the challenger wins the whole bounty
 				} else {
 					ch.Prize = ch.Amount * 2 * services.P2PWinnerPercent / 100
@@ -297,6 +299,13 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 		if err := services.LockPlayers(ctx, tx, append(append([]string{}, homeLineup...), awayLineup...)...); err != nil {
 			return fail(c, err)
 		}
+		// Someone who put money into this bounty's prize can't play for it.
+		if who := services.IsBountySponsor(ctx, tx, req.ChallengeID, awayLineup...); who != "" {
+			if who == uid {
+				return utils.SendError(c, 400, "You sponsored this bounty, so you can't play it")
+			}
+			return utils.SendError(c, 400, services.Username(ctx, who)+" sponsored this bounty, so they can't play it")
+		}
 
 		var escrowID, amount int64
 		var creator, status, game, currency, kind string
@@ -422,6 +431,22 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 	})
 
 	// Cancel my open challenge and get the stake back.
+	// Add money to a bounty's prize (only people not playing in it).
+	lobby.Post("/sponsor", func(c *fiber.Ctx) error {
+		var req struct {
+			ChallengeID string `json:"challengeId"`
+			Amount      int64  `json:"amount"` // minor units
+		}
+		if err := c.BodyParser(&req); err != nil || req.ChallengeID == "" {
+			return utils.SendError(c, 400, "Invalid request")
+		}
+		res, err := services.SponsorBounty(c.Context(), middleware.GetUID(c), req.ChallengeID, req.Amount)
+		if err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"sponsor": res})
+	})
+
 	lobby.Post("/delete", func(c *fiber.Ctx) error {
 		var req struct {
 			ChallengeID string `json:"challengeId"`
@@ -451,6 +476,9 @@ func SetupLobbyRoutes(api fiber.Router, hub *ws.Hub) {
 		}
 		if kind == "bounty" && amount+fee > 0 {
 			if err := services.AdjustBalance(ctx, tx, uid, amount+fee, "bounty_refund", req.ChallengeID); err != nil {
+				return fail(c, err)
+			}
+			if err := services.RefundBountySponsors(ctx, tx, req.ChallengeID, true, "The host cancelled the bounty you sponsored."); err != nil {
 				return fail(c, err)
 			}
 		} else if amount > 0 {

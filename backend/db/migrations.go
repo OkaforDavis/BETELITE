@@ -763,6 +763,20 @@ var migrations = []string{
 	CREATE INDEX IF NOT EXISTS idx_sponsor_media_r2 ON cup_sponsor_media (r2_key) WHERE r2_key IS NOT NULL;
 	CREATE INDEX IF NOT EXISTS idx_clip_media_r2 ON clip_media (r2_key) WHERE r2_key IS NOT NULL;
 	CREATE INDEX IF NOT EXISTS idx_clips_poster_r2 ON clips (poster_key) WHERE poster_key IS NOT NULL;`,
+	// 38: co-sponsored bounties: people not playing add to a bounty's prize
+	// (services/bountysponsors.go). status: held | paid | refunded.
+	`CREATE TABLE IF NOT EXISTS bounty_sponsors (
+		id BIGSERIAL PRIMARY KEY,
+		challenge_id TEXT NOT NULL,
+		user_id TEXT NOT NULL REFERENCES users(id),
+		amount BIGINT NOT NULL,
+		fee BIGINT NOT NULL DEFAULT 0,
+		currency TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'held',
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	);
+	CREATE INDEX IF NOT EXISTS idx_bounty_sponsors_challenge ON bounty_sponsors (challenge_id, status);
+	CREATE INDEX IF NOT EXISTS idx_bounty_sponsors_user ON bounty_sponsors (user_id, created_at DESC);`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.

@@ -151,6 +151,9 @@ func cleanupStaleChallenges(ctx context.Context, hub *ws.Hub, expiry time.Durati
 			err = AdjustBalance(ctx, tx, creator, amount+fee, "challenge_expired_refund", cid)
 		}
 		if err == nil {
+			err = RefundBountySponsors(ctx, tx, cid, true, "Nobody accepted the bounty you sponsored.")
+		}
+		if err == nil {
 			_, err = tx.Exec(ctx, "UPDATE escrow SET status = 'expired' WHERE challenge_id = $1", cid)
 		}
 		if err != nil || tx.Commit(ctx) != nil {
