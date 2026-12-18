@@ -183,6 +183,32 @@ func setupAdminTools(admin fiber.Router) {
 		}
 		return utils.SendSuccess(c, fiber.Map{"username": name})
 	})
+	// Team cups: swap a player inside a team, or make another player captain.
+	admin.Post("/tournaments/:id/team/swap", cups, func(c *fiber.Ctx) error {
+		var in struct {
+			UserID string `json:"userId"`
+			With   string `json:"with"`
+			Reason string `json:"reason"`
+		}
+		c.BodyParser(&in)
+		name, err := services.SwapTeamPlayer(c.Context(), middleware.GetUID(c), true, c.Params("id"), in.UserID, in.With, in.Reason)
+		if err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"username": name})
+	})
+	admin.Post("/tournaments/:id/team/captain", cups, func(c *fiber.Ctx) error {
+		var in struct {
+			UserID string `json:"userId"`
+			Reason string `json:"reason"`
+		}
+		c.BodyParser(&in)
+		name, err := services.ChangeTeamCaptain(c.Context(), middleware.GetUID(c), c.Params("id"), in.UserID, in.Reason)
+		if err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"username": name})
+	})
 	admin.Post("/tournaments/:id/prizes", cups, func(c *fiber.Ctx) error {
 		var in services.FixedPrizes
 		if err := c.BodyParser(&in); err != nil {
