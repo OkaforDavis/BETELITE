@@ -90,8 +90,9 @@ func SaveCover(ctx context.Context, tid, uid string, admin bool, jpg []byte) (st
 		return "", err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `INSERT INTO tournament_covers (tournament_id, image, updated_at) VALUES ($1,$2,NOW())
-		ON CONFLICT (tournament_id) DO UPDATE SET image = $2, updated_at = NOW()`, tid, jpg); err != nil {
+	data, key := storeMedia(ctx, "covers", jpg, "image/jpeg")
+	if _, err := tx.Exec(ctx, `INSERT INTO tournament_covers (tournament_id, image, updated_at, r2_key) VALUES ($1,$2,NOW(),$3)
+		ON CONFLICT (tournament_id) DO UPDATE SET image = $2, updated_at = NOW(), r2_key = $3`, tid, data, key); err != nil {
 		return "", err
 	}
 	if _, err := tx.Exec(ctx, "UPDATE tournaments SET cover_url = $2 WHERE id = $1", tid, url); err != nil {
@@ -112,13 +113,11 @@ func RemoveCover(ctx context.Context, tid, uid string, admin bool) error {
 	return err
 }
 
-// LoadCover returns a cup's cover, or nil if it has none.
-func LoadCover(ctx context.Context, tid string) ([]byte, time.Time, error) {
-	var img []byte
-	var updated time.Time
-	err := db.Pool.QueryRow(ctx, "SELECT image, updated_at FROM tournament_covers WHERE tournament_id = $1", tid).Scan(&img, &updated)
+// LoadCover returns a cup's cover (bytes, or its R2 key), or nothing.
+func LoadCover(ctx context.Context, tid string) (img []byte, updated time.Time, key string, err error) {
+	err = db.Pool.QueryRow(ctx, "SELECT image, updated_at, COALESCE(r2_key,'') FROM tournament_covers WHERE tournament_id = $1", tid).Scan(&img, &updated, &key)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, time.Time{}, nil
+		return nil, time.Time{}, "", nil
 	}
-	return img, updated, err
+	return
 }

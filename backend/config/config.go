@@ -34,23 +34,25 @@ type Config struct {
 	AppVersion                 string
 	ForceUpdate                bool
 	LiveKitAPIKey              string
-	LiveKitAPISecret           string
-	LiveKitURL                 string
-	StakingEnabled             bool             // real-money 1v1 stakes and paid tournament entries; off until licensed
-	HostCupsEnabled            bool             // players can host cups: they fund the prize pool, entry is free
-	BountyEnabled              bool             // bounty 1v1s: only the host puts up a prize, the challenger plays free
-	AutoPayoutLimit            map[string]int64 // withdrawals up to this (minor units, per currency) are sent without an admin; 0 = all wait
-	FlutterwaveSecretKey       string
-	FlutterwavePublicKey       string
-	FlutterwaveWebhookHash     string   // "secret hash" set in the Flutterwave dashboard
-	FlutterwaveGHS             bool     // Flutterwave may collect and pay out GHS (once Flutterwave enables it)
-	FlutterwaveProxyURL        string   // http://user:pass@ip:port of the fixed-address relay (Flutterwave IP whitelist)
-	PaymentProviders           []string // tried in order, e.g. flutterwave,paystack
-	FXMarginPct                float64  // margin on cross-currency payments and home-country switches
-	FXNGNPerGHS                float64  // optional fixed rate; 0 = fetch the market rate
-	FirebaseAuthDomain         string   // host that serves /__/auth (the app itself once set up), else <project>.firebaseapp.com
-	RateLimitPerIP             int      // API requests per minute from one network address (carrier NAT shares one IP)
-	RateLimitPerUser           int      // API requests per minute per signed-in user
+	// Cloudflare R2 for clips, covers, sponsor media and profile photos.
+	R2AccountID, R2AccessKeyID, R2SecretAccessKey, R2Bucket, R2PublicURL string
+	LiveKitAPISecret                                                     string
+	LiveKitURL                                                           string
+	StakingEnabled                                                       bool             // real-money 1v1 stakes and paid tournament entries; off until licensed
+	HostCupsEnabled                                                      bool             // players can host cups: they fund the prize pool, entry is free
+	BountyEnabled                                                        bool             // bounty 1v1s: only the host puts up a prize, the challenger plays free
+	AutoPayoutLimit                                                      map[string]int64 // withdrawals up to this (minor units, per currency) are sent without an admin; 0 = all wait
+	FlutterwaveSecretKey                                                 string
+	FlutterwavePublicKey                                                 string
+	FlutterwaveWebhookHash                                               string   // "secret hash" set in the Flutterwave dashboard
+	FlutterwaveGHS                                                       bool     // Flutterwave may collect and pay out GHS (once Flutterwave enables it)
+	FlutterwaveProxyURL                                                  string   // http://user:pass@ip:port of the fixed-address relay (Flutterwave IP whitelist)
+	PaymentProviders                                                     []string // tried in order, e.g. flutterwave,paystack
+	FXMarginPct                                                          float64  // margin on cross-currency payments and home-country switches
+	FXNGNPerGHS                                                          float64  // optional fixed rate; 0 = fetch the market rate
+	FirebaseAuthDomain                                                   string   // host that serves /__/auth (the app itself once set up), else <project>.firebaseapp.com
+	RateLimitPerIP                                                       int      // API requests per minute from one network address (carrier NAT shares one IP)
+	RateLimitPerUser                                                     int      // API requests per minute per signed-in user
 }
 
 var Cfg Config
@@ -90,6 +92,11 @@ func Load() {
 		AppVersion:                 appVersion(),
 		ForceUpdate:                getEnv("FORCE_UPDATE", "") == "true",
 		LiveKitAPIKey:              getEnv("LIVEKIT_API_KEY", ""),
+		R2AccountID:                strings.TrimSpace(getEnv("R2_ACCOUNT_ID", "")),
+		R2AccessKeyID:              strings.TrimSpace(getEnv("R2_ACCESS_KEY_ID", "")),
+		R2SecretAccessKey:          strings.TrimSpace(getEnv("R2_SECRET_ACCESS_KEY", "")),
+		R2Bucket:                   strings.TrimSpace(getEnv("R2_BUCKET", "")),
+		R2PublicURL:                strings.TrimRight(strings.TrimSpace(getEnv("R2_PUBLIC_URL", "")), "/"),
 		LiveKitAPISecret:           getEnv("LIVEKIT_API_SECRET", ""),
 		LiveKitURL:                 getEnv("LIVEKIT_URL", "wss://betelite-38umojt1.livekit.cloud"),
 		StakingEnabled:             getEnv("STAKING_ENABLED", "") == "true",

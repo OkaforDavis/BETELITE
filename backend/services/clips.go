@@ -58,7 +58,7 @@ type Clip struct {
 
 const clipSelect = `SELECT c.id, c.user_id, COALESCE(u.username,''), COALESCE(u.avatar_url,''), c.game, c.title, c.status, COALESCE(c.reason,''), c.featured, c.seconds,
 	(SELECT COUNT(*) FROM clip_likes l WHERE l.clip_id = c.id), EXISTS(SELECT 1 FROM clip_likes l WHERE l.clip_id = c.id AND l.user_id = $1),
-	c.rewarded, COALESCE(u.currency,'NGN'), c.poster IS NOT NULL, c.created_at, c.week_win
+	c.rewarded, COALESCE(u.currency,'NGN'), (c.poster IS NOT NULL OR c.poster_key IS NOT NULL), c.created_at, c.week_win
 	FROM clips c JOIN users u ON u.id = c.user_id`
 
 func scanClips(rows pgx.Rows) ([]Clip, error) {
@@ -105,7 +105,7 @@ func UploadClip(ctx context.Context, uid string, in ClipInput) (string, error) {
 	if in.Seconds <= 0 || in.Seconds > ClipMaxSeconds+1 {
 		return "", userErr(400, "Clips can be up to %d seconds", ClipMaxSeconds)
 	}
-	var poster any
+	var poster []byte
 	if len(in.Poster) > 0 && len(in.Poster) < 600<<10 {
 		if p, err := evidenceJPEG(in.Poster); err == nil {
 			poster = p
@@ -120,16 +120,19 @@ func UploadClip(ctx context.Context, uid string, in ClipInput) (string, error) {
 		return "", userErr(429, "You can upload %d clips a day", clipPerDay)
 	}
 	id := "clip_" + utils.GenerateBaseID()[:16]
+	// Upload before the database transaction (a 25 MB upload can take a while).
+	poster, posterKey := storeMedia(ctx, "posters", poster, "image/jpeg")
+	video, videoKey := storeMedia(ctx, "clips", in.Video, ctype)
 	tx, err := db.Pool.Begin(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `INSERT INTO clips (id, user_id, game, title, seconds, content_type, size_bytes, poster) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		id, uid, in.Game, in.Title, in.Seconds, ctype, len(in.Video), poster); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO clips (id, user_id, game, title, seconds, content_type, size_bytes, poster, poster_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		id, uid, in.Game, in.Title, in.Seconds, ctype, len(in.Video), poster, posterKey); err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO clip_media (clip_id, data) VALUES ($1,$2)", id, in.Video); err != nil {
+	if _, err := tx.Exec(ctx, "INSERT INTO clip_media (clip_id, data, r2_key) VALUES ($1,$2,$3)", id, video, videoKey); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -180,24 +183,25 @@ func AdminClips(ctx context.Context, status string) ([]Clip, error) {
 }
 
 // ClipVideo returns the video (approved clips for everyone; any for its owner or an admin).
-func ClipVideo(ctx context.Context, id, viewer string, admin bool, poster bool) ([]byte, string, error) {
-	var owner, status, ctype string
+// The file comes back as bytes, or as its R2 key.
+func ClipVideo(ctx context.Context, id, viewer string, admin bool, poster bool) ([]byte, string, string, error) {
+	var owner, status, ctype, key string
 	var data []byte
-	q := "SELECT c.user_id, c.status, c.content_type, m.data FROM clips c JOIN clip_media m ON m.clip_id = c.id WHERE c.id = $1 AND NOT c.media_deleted"
+	q := "SELECT c.user_id, c.status, c.content_type, m.data, COALESCE(m.r2_key,'') FROM clips c JOIN clip_media m ON m.clip_id = c.id WHERE c.id = $1 AND NOT c.media_deleted"
 	if poster {
-		q = "SELECT user_id, status, 'image/jpeg', poster FROM clips WHERE id = $1 AND poster IS NOT NULL"
+		q = "SELECT user_id, status, 'image/jpeg', poster, COALESCE(poster_key,'') FROM clips WHERE id = $1 AND (poster IS NOT NULL OR poster_key IS NOT NULL)"
 	}
-	err := db.Pool.QueryRow(ctx, q, id).Scan(&owner, &status, &ctype, &data)
+	err := db.Pool.QueryRow(ctx, q, id).Scan(&owner, &status, &ctype, &data, &key)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, "", userErr(404, "Clip not found")
+		return nil, "", "", userErr(404, "Clip not found")
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	if status != "approved" && owner != viewer && !admin {
-		return nil, "", userErr(404, "Clip not found")
+		return nil, "", "", userErr(404, "Clip not found")
 	}
-	return data, ctype, nil
+	return data, ctype, key, nil
 }
 
 func ToggleClipLike(ctx context.Context, id, uid string) (bool, int, error) {

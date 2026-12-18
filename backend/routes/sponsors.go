@@ -90,9 +90,17 @@ func serveSponsorMedia(c *fiber.Ctx, privileged bool) error {
 	if err != nil {
 		return utils.SendError(c, 404, "Not found")
 	}
-	data, ctype, err := services.LoadSponsorMedia(c.Context(), id, privileged)
+	data, ctype, key, err := services.LoadSponsorMedia(c.Context(), id, privileged)
 	if err != nil {
 		return fail(c, err)
+	}
+	if key != "" { // in Cloudflare R2 (the check above still decides who may see it)
+		if privileged {
+			c.Set("Cache-Control", "private, no-store")
+		} else {
+			c.Set("Cache-Control", "public, max-age=600")
+		}
+		return c.Redirect(services.MediaURL(key), fiber.StatusFound)
 	}
 	c.Set("Content-Type", ctype)
 	c.Set("X-Content-Type-Options", "nosniff")

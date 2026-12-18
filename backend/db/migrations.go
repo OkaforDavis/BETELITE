@@ -743,6 +743,26 @@ var migrations = []string{
 		started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 		app_key TEXT NOT NULL DEFAULT ''
 	);`,
+	// 37: big public files can live in Cloudflare R2 (services/media.go).
+	// r2_objects lists every uploaded key so unused ones can be deleted.
+	`CREATE TABLE IF NOT EXISTS r2_objects (
+		key TEXT PRIMARY KEY,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	);
+	ALTER TABLE avatars ADD COLUMN IF NOT EXISTS r2_key TEXT;
+	ALTER TABLE avatars ALTER COLUMN image DROP NOT NULL;
+	ALTER TABLE tournament_covers ADD COLUMN IF NOT EXISTS r2_key TEXT;
+	ALTER TABLE tournament_covers ALTER COLUMN image DROP NOT NULL;
+	ALTER TABLE cup_sponsor_media ADD COLUMN IF NOT EXISTS r2_key TEXT;
+	ALTER TABLE cup_sponsor_media ALTER COLUMN data DROP NOT NULL;
+	ALTER TABLE clip_media ADD COLUMN IF NOT EXISTS r2_key TEXT;
+	ALTER TABLE clip_media ALTER COLUMN data DROP NOT NULL;
+	ALTER TABLE clips ADD COLUMN IF NOT EXISTS poster_key TEXT;
+	CREATE INDEX IF NOT EXISTS idx_avatars_r2 ON avatars (r2_key) WHERE r2_key IS NOT NULL;
+	CREATE INDEX IF NOT EXISTS idx_covers_r2 ON tournament_covers (r2_key) WHERE r2_key IS NOT NULL;
+	CREATE INDEX IF NOT EXISTS idx_sponsor_media_r2 ON cup_sponsor_media (r2_key) WHERE r2_key IS NOT NULL;
+	CREATE INDEX IF NOT EXISTS idx_clip_media_r2 ON clip_media (r2_key) WHERE r2_key IS NOT NULL;
+	CREATE INDEX IF NOT EXISTS idx_clips_poster_r2 ON clips (poster_key) WHERE poster_key IS NOT NULL;`,
 }
 
 // RunMigrations applies any migrations not yet recorded in schema_migrations.
