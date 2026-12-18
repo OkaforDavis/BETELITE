@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -142,8 +143,14 @@ func txnStatus(t *PaystackTxn, err error) string {
 // never arrived. Fresh deposits are checked every minute, older ones every
 // 15 minutes, for up to 7 days.
 func ReconcileDeposits(ctx context.Context) {
+	// At most ~45 seconds per round, so a slow payment company can't pile up.
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	// Checkouts marked failed are re-checked for a day only (most are people
+	// who closed the payment page); pending ones for 7 days.
 	rows, err := db.Pool.Query(ctx, `SELECT reference FROM deposits
-		WHERE status IN ('pending','failed') AND created_at > NOW() - INTERVAL '7 days'
+		WHERE (status = 'pending' OR (status = 'failed' AND created_at > NOW() - INTERVAL '1 day'))
+		  AND created_at > NOW() - INTERVAL '7 days'
 		  AND created_at < NOW() - INTERVAL '30 seconds'
 		  AND (checked_at IS NULL
 		       OR (created_at > NOW() - INTERVAL '2 hours' AND checked_at < NOW() - INTERVAL '50 seconds')
@@ -162,6 +169,9 @@ func ReconcileDeposits(ctx context.Context) {
 	}
 	rows.Close()
 	for _, ref := range refs {
+		if ctx.Err() != nil {
+			return // the rest wait for the next round
+		}
 		if _, err := CreditDeposit(ctx, ref); err != nil {
 			log.Printf("[PAYMENTS] reconcile %s: %v", ref, err)
 		}

@@ -206,6 +206,7 @@ func DeleteAccount(ctx context.Context, uid string) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	notDeleted.Delete(uid)
 	stmts := []string{
 		`UPDATE users SET email = 'deleted-' || id || '@deleted.invalid', username = 'Deleted user', avatar_url = NULL,
 			push_sub = NULL, birth_date = NULL, referral_code = NULL, marketing_consent = FALSE, deleted_at = NOW() WHERE id = $1`,

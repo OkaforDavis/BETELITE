@@ -299,7 +299,7 @@ class MainActivity : Activity() {
             </body></html>""".trimIndent(), "text/html", "utf-8", null)
     }
 
-    /** New versions are announced in /download/android.json; the player downloads them from crestarena.com. */
+    /** New versions are announced in /download/android.json; the file itself is on GitHub Releases. */
     private fun checkForUpdate() {
         Thread {
             try {
@@ -312,7 +312,7 @@ class MainActivity : Activity() {
                     if (isFinishing) return@runOnUiThread
                     AlertDialog.Builder(this)
                         .setTitle("Update CrestArena")
-                        .setMessage(j.optString("notes", "A new version of the app is ready.") + "\n\nIt downloads from crestarena.com. Open the file when it finishes to install.")
+                        .setMessage(j.optString("notes", "A new version of the app is ready.") + "\n\nIt downloads from CrestArena's official page on GitHub. Open the file when it finishes to install.")
                         .setPositiveButton("Download") { _, _ -> startSafely(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.SITE + "/download/android"))) }
                         .setNegativeButton("Later", null)
                         .show()

@@ -21,8 +21,9 @@ var VerifyToken func(token string) (string, error)
 var DisplayName func(uid string) string
 
 // CanChat decides whether a player may send chat messages in a room; set at
-// startup (stream chat is a membership perk). Nil allows everyone.
-var CanChat func(uid, room string) bool
+// startup (stream chat is a membership perk). It returns "" when allowed, else
+// the reason shown to the player. Nil allows everyone.
+var CanChat func(uid, room string) string
 
 // OnOnline runs when a player opens the app on their first device; set at startup.
 var OnOnline func(uid string)
@@ -123,9 +124,11 @@ func HandleMessage(hub *Hub, client *Client, msg WSMessage) {
 		if room == "" {
 			room = data.MatchID
 		}
+		// Only into a room the sender has open (a stream or match page). There
+		// is no "everyone" chat: that let one player message every phone online.
 		target := "room:" + room
-		if room == "" || room == "global" {
-			target = "global"
+		if room == "" || room == "global" || !hub.InRoom(client, target) {
+			return
 		}
 		text := strings.TrimSpace(data.Message)
 		if utf8.RuneCountInString(text) > 300 {
@@ -134,9 +137,11 @@ func HandleMessage(hub *Hub, client *Client, msg WSMessage) {
 		if msg.Event == "chat_message" && text == "" {
 			return
 		}
-		if msg.Event == "chat_message" && CanChat != nil && !CanChat(client.UID, room) {
-			client.sendEvent("chat_denied", map[string]string{"room": room, "reason": "Chatting in live streams is for members. Get a plan to join the chat."})
-			return
+		if msg.Event == "chat_message" && CanChat != nil {
+			if why := CanChat(client.UID, room); why != "" {
+				client.sendEvent("chat_denied", map[string]string{"room": room, "reason": why})
+				return
+			}
 		}
 		emoji := data.Emoji
 		if utf8.RuneCountInString(emoji) > 4 {

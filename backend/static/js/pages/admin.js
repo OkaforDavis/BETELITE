@@ -54,14 +54,16 @@ export default async function admin(view, { query }) {
 
 async function overview(body) {
   const { stats: s } = await get('/admin/stats');
+  // Naira and cedis side by side (never added together).
+  const both = (v) => (v && typeof v === 'object' ? `${money(v.NGN || 0, 'NGN')} · ${money(v.GHS || 0, 'GHS')}` : money(v));
   body.innerHTML = String(html`<div class="grid-2">
     <a class="stat" href="${can('users') ? '/admin?tab=users' : '#'}" style="color:inherit"><div class="v num">${s.users}</div><div class="k">Players</div></a>
     <div class="stat"><div class="v num">${s.activeMatches}</div><div class="k">Active matches</div></div>
     <a class="stat" href="${can('disputes') ? '/admin?tab=review' : '#'}" style="color:inherit"><div class="v num ${s.needsReview ? 'danger-text' : ''}">${s.needsReview}</div><div class="k">Need review</div></a>
     <a class="stat" href="${can('withdrawals') ? '/admin?tab=withdrawals&status=pending' : '#'}" style="color:inherit"><div class="v num ${s.pendingWithdrawals ? 'danger-text' : ''}">${s.pendingWithdrawals}</div><div class="k">Withdrawals pending</div></a>
-    ${s.walletTotal != null ? html`<div class="stat"><div class="v num">${money(s.walletTotal)}</div><div class="k">Wallet balances</div></div>
-    <div class="stat"><div class="v num">${money(s.inEscrow)}</div><div class="k">In escrow</div></div>
-    <div class="stat"><div class="v num brand-text">${money(s.feesToday)}</div><div class="k">1v1 fees, 24h</div></div>` : ''}
+    ${s.walletTotal != null ? html`<div class="stat"><div class="v num">${both(s.walletTotal)}</div><div class="k">Wallet balances</div></div>
+    <div class="stat"><div class="v num">${both(s.inEscrow)}</div><div class="k">In escrow</div></div>
+    <div class="stat"><div class="v num brand-text">${both(s.feesToday)}</div><div class="k">Income, 24h</div></div>` : ''}
   </div>`);
 }
 
@@ -380,7 +382,9 @@ async function tournaments(body, redraw) {
         <div class="field" id="team-field"><span class="label">Played as</span><div class="seg" id="tsize"></div>
           <p class="hint" id="team-hint"></p></div>
         <div id="settings-slot"></div>
-        <label class="field" id="starts-field"><span class="label">Start time (your local time)<span id="starts-opt"> · optional</span></span><input class="input" type="datetime-local" name="startsAt">
+        <label class="field" id="when-field"><span class="label">When does it start?</span><select class="select" name="when">
+          <option value="time" selected>At a set day and time</option><option value="full">As soon as it's full</option></select></label>
+        <label class="field" id="starts-field"><span class="label">Start time (your local time)</span><input class="input" type="datetime-local" name="startsAt">
           <span class="hint" id="starts-hint"></span></label>
         <label class="check" id="checkin-field" style="margin-top:10px"><input type="checkbox" name="checkin" checked><span>Players must check in (30 minutes before the start). No-shows lose their spot to the waitlist.</span></label>
         <div class="grid-2" style="margin-top:14px">
@@ -440,11 +444,15 @@ async function tournaments(body, redraw) {
           const cur = +f.max.value;
           f.max.innerHTML = sizes.map((n) => `<option ${n === (sizes.includes(cur) ? cur : team ? 2 : 8) ? 'selected' : ''}>${n}</option>`).join('');
           root.querySelector('#hours-field').hidden = format === 'ffa';
-          root.querySelector('#starts-opt').hidden = format === 'ffa';
+          // Free-for-All always has a start time; other cups choose, so a cup
+          // never starts by surprise the moment it fills.
+          const full = format !== 'ffa' && f.when.value === 'full';
+          root.querySelector('#when-field').hidden = format === 'ffa';
+          root.querySelector('#starts-field').hidden = full;
           root.querySelector('#starts-hint').textContent = format === 'ffa'
             ? 'Players get a reminder 15 minutes before. At start time, post the Room ID on the cup page.'
             : 'The cup waits for this time, then starts by itself. Players get a countdown each day and a reminder 15 minutes before.';
-          root.querySelector('#checkin-field').hidden = format === 'ffa';
+          root.querySelector('#checkin-field').hidden = format === 'ffa' || full;
           root.querySelector('#settings-slot').innerHTML = hasSettings(game) ? String(settingsPicker(game, format === 'ffa' ? 'ffa' : `${teamSize}v${teamSize}`)) : '';
           readSettings = bindSettingsPicker(root, game);
         };
@@ -461,6 +469,7 @@ async function tournaments(body, redraw) {
         const bindG = () => root.querySelectorAll('[data-game]').forEach((b) => (b.onclick = () => { game = b.dataset.game; root.querySelector('#g').innerHTML = String(gameChips(game)); bindG(); shape(); preset(); }));
         bindG();
         f.max.onchange = preset;
+        f.when.onchange = shape;
         shape();
         preset();
         const list = (s) => s.split(',').map((x) => Math.round(parseFloat(x) * 100)).filter((x) => x > 0);
@@ -471,7 +480,9 @@ async function tournaments(body, redraw) {
           const ngn = list(f.ngn.value);
           if (ghs.length !== ngn.length) return toast('Give the same number of prizes in cedis and naira', 'err');
           busy(f.querySelector('[type=submit]'), async () => {
-            if (format === 'ffa' && !f.startsAt.value) throw new Error('Pick the start time');
+            const atTime = format === 'ffa' || f.when.value === 'time';
+            if (atTime && !f.startsAt.value) throw new Error('Pick the start time');
+            if (!atTime) f.startsAt.value = '';
             await post('/admin/tournaments', {
               name: f.name.value, game, format, maxPlayers: num('max'), roundHours: num('hours'), earlyHours: num('early'),
               earlyTier: f.earlyTier.value, freeSeats: num('freeSeats'),

@@ -13,6 +13,7 @@ import (
 	"github.com/livekit/protocol/auth"
 
 	"betelite-go/config"
+	"betelite-go/db"
 	"betelite-go/ws"
 )
 
@@ -95,12 +96,61 @@ func hostSending(ctx context.Context, s *Stream) (sending, ok bool) {
 	return false, true
 }
 
+// saveStream remembers a live stream in the database so updates don't end it.
+func saveStream(s *Stream) {
+	if db.Pool == nil {
+		return
+	}
+	streamsMu.RLock()
+	key := s.appKey
+	streamsMu.RUnlock()
+	if _, err := db.Pool.Exec(context.Background(), `INSERT INTO live_streams (id, host_id, host_name, title, game, match_id, started_at, app_key)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO UPDATE SET app_key = EXCLUDED.app_key`,
+		s.ID, s.HostID, s.HostName, s.Title, s.Game, s.MatchID, s.StartedAt, key); err != nil {
+		log.Printf("[STREAM] save %s: %v", s.ID, err)
+	}
+}
+
+func forgetStream(id string) {
+	if db.Pool != nil {
+		db.Pool.Exec(context.Background(), "DELETE FROM live_streams WHERE id = $1", id)
+	}
+}
+
+// loadStreams brings back the streams that were live before a restart.
+func loadStreams() {
+	if db.Pool == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	db.Pool.Exec(ctx, "DELETE FROM live_streams WHERE started_at < NOW() - INTERVAL '12 hours'")
+	rows, err := db.Pool.Query(ctx, "SELECT id, host_id, host_name, title, game, match_id, started_at, app_key FROM live_streams")
+	if err != nil {
+		log.Printf("[STREAM] load: %v", err)
+		return
+	}
+	defer rows.Close()
+	streamsMu.Lock()
+	defer streamsMu.Unlock()
+	for rows.Next() {
+		s := &Stream{}
+		if rows.Scan(&s.ID, &s.HostID, &s.HostName, &s.Title, &s.Game, &s.MatchID, &s.StartedAt, &s.appKey) == nil {
+			streams[s.ID] = s
+		}
+	}
+	if len(streams) > 0 {
+		log.Printf("[STREAM] %d live stream(s) carried over from before the update", len(streams))
+	}
+}
+
 // endStream removes a stream, tells everyone, and closes its room.
 func endStream(hub *ws.Hub, id string) bool {
 	streamsMu.Lock()
 	_, ok := streams[id]
 	delete(streams, id)
 	streamsMu.Unlock()
+	forgetStream(id)
 	if ok {
 		ws.BroadcastEvent(hub, "stream_end", map[string]string{"id": id})
 	}
@@ -115,8 +165,11 @@ func sweepStreams(hub *ws.Hub) {
 	if !lkEnabled() {
 		return
 	}
-	// Streams live in memory, so after a restart any "stream_" room is an orphan
-	// whose streamer would otherwise keep sending to nobody.
+	// Streams that were live before this update carry on: reload them first.
+	// Any other "stream_" room is an orphan whose streamer would otherwise
+	// keep sending to nobody. (The 45-second check below still ends restored
+	// streams that stopped sending.)
+	loadStreams()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()

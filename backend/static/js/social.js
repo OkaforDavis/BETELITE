@@ -79,7 +79,7 @@ export async function mountCupChat(el, t) {
   };
   await refresh();
   // Keep the online count fresh.
-  const timer = setInterval(() => (el.isConnected && el.querySelector('[data-cupchat]') ? refresh() : clearInterval(timer)), 45000);
+  const timer = setInterval(() => (el.isConnected && el.querySelector('[data-cupchat]') ? document.visibilityState === 'visible' && refresh() : clearInterval(timer)), 45000);
 }
 
 // Is this cup's chat on screen right now?

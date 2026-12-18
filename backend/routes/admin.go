@@ -63,16 +63,41 @@ func SetupAdminRoutes(api fiber.Router) {
 	admin.Get("/stats", func(c *fiber.Ctx) error {
 		ctx := c.Context()
 		var users, activeMatches, needsReview, pendingWithdrawals int
-		var held, wallets, feesToday int64
-		db.Pool.QueryRow(ctx, "SELECT COUNT(*), COALESCE(SUM(balance),0) FROM users WHERE deleted_at IS NULL").Scan(&users, &wallets)
-		db.Pool.QueryRow(ctx, "SELECT COALESCE(SUM(pool),0) FROM escrow WHERE status IN ('waiting','held')").Scan(&held)
+		db.Pool.QueryRow(ctx, "SELECT COUNT(*) FROM users WHERE deleted_at IS NULL").Scan(&users)
 		db.Pool.QueryRow(ctx, "SELECT COUNT(*) FILTER (WHERE status IN ('ready','submitted')), COUNT(*) FILTER (WHERE status IN ('disputed','review')) FROM matches").Scan(&activeMatches, &needsReview)
 		db.Pool.QueryRow(ctx, "SELECT COUNT(*) FROM withdrawals WHERE status = 'pending'").Scan(&pendingWithdrawals)
-		db.Pool.QueryRow(ctx, `SELECT COALESCE(SUM((metadata->>'fee')::bigint),0) FROM transactions
-			WHERE type = 'wager_win' AND created_at > NOW() - INTERVAL '1 day'`).Scan(&feesToday)
 		stats := fiber.Map{"users": users, "activeMatches": activeMatches, "needsReview": needsReview, "pendingWithdrawals": pendingWithdrawals}
 		if middleware.HasPerm(c, services.PermMoney) {
-			stats["walletTotal"], stats["inEscrow"], stats["feesToday"] = wallets, held, feesToday
+			// Naira and cedis are never added together: one figure per currency.
+			sums := func(sql string) map[string]int64 {
+				out := map[string]int64{"NGN": 0, "GHS": 0}
+				rows, err := db.Pool.Query(ctx, sql)
+				if err != nil {
+					return out
+				}
+				defer rows.Close()
+				for rows.Next() {
+					var cur string
+					var v int64
+					if rows.Scan(&cur, &v) == nil {
+						out[cur] += v
+					}
+				}
+				return out
+			}
+			stats["walletTotal"] = sums("SELECT COALESCE(currency,'NGN'), COALESCE(SUM(balance),0) FROM users WHERE deleted_at IS NULL GROUP BY 1")
+			stats["inEscrow"] = sums("SELECT COALESCE(currency,'NGN'), COALESCE(SUM(pool),0) FROM escrow WHERE status IN ('waiting','held') GROUP BY 1")
+			// What CrestArena earned in the last 24 hours: hosting and bounty
+			// fees, memberships (less cashback) and withdrawal fees. Refunds of
+			// unfilled cups are not taken off here.
+			income := sums(`SELECT COALESCE(u.currency,'NGN'), -SUM(t.amount) FROM transactions t JOIN users u ON u.id = t.user_id
+				WHERE t.type IN ('cup_host_fee','bounty_fee','membership','membership_upgrade','membership_cashback')
+				  AND t.created_at > NOW() - INTERVAL '1 day' GROUP BY 1`)
+			for cur, v := range sums(`SELECT COALESCE(currency,'NGN'), COALESCE(SUM(fee),0) FROM withdrawals
+				WHERE status = 'paid' AND created_at > NOW() - INTERVAL '1 day' GROUP BY 1`) {
+				income[cur] += v
+			}
+			stats["feesToday"] = income
 		}
 		return utils.SendSuccess(c, fiber.Map{"stats": stats})
 	})

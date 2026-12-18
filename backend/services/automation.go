@@ -33,41 +33,59 @@ func StartAutomation(hub *ws.Hub, cfg AutomationConfig) {
 	if db.Pool == nil {
 		return
 	}
+	log.Println("[AUTOMATION] Background automation started")
+	// Two separate loops: the payment checks talk to Flutterwave/Paystack and
+	// can be slow (or refused), so they must never hold up cup start times,
+	// results and reminders.
+	every(cfg.TickInterval, func() { runAutomation(hub, cfg) })
+	every(cfg.TickInterval, runMoneyChecks)
+}
+
+// every runs fn now and then on each tick, one run at a time.
+func every(d time.Duration, fn func()) {
 	go func() {
-		log.Println("[AUTOMATION] Background automation started")
-		ticker := time.NewTicker(cfg.TickInterval)
+		ticker := time.NewTicker(d)
 		defer ticker.Stop()
 		for {
-			runAutomation(hub, cfg)
+			fn()
 			<-ticker.C
 		}
 	}()
 }
 
-func runAutomation(hub *ws.Hub, cfg AutomationConfig) {
+// job runs one task; a crash in it is logged and the other tasks still run.
+func job(name string, fn func()) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("[AUTOMATION] recovered from panic: %v", r)
+			log.Printf("[AUTOMATION] %s crashed: %v", name, r)
 		}
 	}()
+	fn()
+}
+
+func runMoneyChecks() {
 	ctx := context.Background()
-	ReconcileDeposits(ctx)
-	alertStuckWithdrawals(ctx)
-	checkSendingWithdrawals(ctx)
-	RemindExpiringMemberships(ctx)
-	purgeOldEvidence(ctx)
-	purgeOldChat(ctx)
-	purgeSponsors(ctx)
-	settleDueResults(ctx)
-	handleMissedDeadlines(ctx)
-	endUnansweredRequests(ctx)
-	cleanupStaleChallenges(ctx, hub, cfg.ChallengeExpireDuration)
-	ExpireUnfilledCups(ctx)
-	remindFFACups(ctx)
-	runCupSchedule(ctx)
-	weeklyClipWinner(ctx)
-	purgeOldClips(ctx)
-	purgeOldSocial(ctx)
+	job("reconcile deposits", func() { ReconcileDeposits(ctx) })
+	job("stuck withdrawals", func() { alertStuckWithdrawals(ctx) })
+	job("sending withdrawals", func() { checkSendingWithdrawals(ctx) })
+}
+
+func runAutomation(hub *ws.Hub, cfg AutomationConfig) {
+	ctx := context.Background()
+	job("settle results", func() { settleDueResults(ctx) })
+	job("missed deadlines", func() { handleMissedDeadlines(ctx) })
+	job("end requests", func() { endUnansweredRequests(ctx) })
+	job("stale challenges", func() { cleanupStaleChallenges(ctx, hub, cfg.ChallengeExpireDuration) })
+	job("cup schedule", func() { runCupSchedule(ctx) })
+	job("ffa reminders", func() { remindFFACups(ctx) })
+	job("unfilled cups", func() { ExpireUnfilledCups(ctx) })
+	job("membership reminders", func() { RemindExpiringMemberships(ctx) })
+	job("weekly clip", func() { weeklyClipWinner(ctx) })
+	job("purge evidence", func() { purgeOldEvidence(ctx) })
+	job("purge chat", func() { purgeOldChat(ctx) })
+	job("purge sponsors", func() { purgeSponsors(ctx) })
+	job("purge clips", func() { purgeOldClips(ctx) })
+	job("purge social", func() { purgeOldSocial(ctx) })
 }
 
 func idsFrom(ctx context.Context, sql string, args ...any) []string {
