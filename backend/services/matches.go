@@ -52,52 +52,54 @@ func userErr(status int, format string, a ...any) error {
 
 // MatchView is a match as returned to clients.
 type MatchView struct {
-	ID              string         `json:"id"`
-	Kind            string         `json:"kind"` // p2p | tournament
-	Game            string         `json:"game"`
-	GameName        string         `json:"gameName"`
-	HomeID          string         `json:"homeId"`
-	HomeName        string         `json:"homeName"`
-	HomeTag         string         `json:"homeTag"`
-	HomeAvatar      string         `json:"homeAvatar"`
-	AwayID          string         `json:"awayId"`
-	AwayName        string         `json:"awayName"`
-	AwayTag         string         `json:"awayTag"`
-	AwayAvatar      string         `json:"awayAvatar"`
-	TournamentID    string         `json:"tournamentId,omitempty"`
-	TournamentName  string         `json:"tournamentName,omitempty"`
-	Round           int            `json:"round,omitempty"`
-	ThirdPlace      bool           `json:"thirdPlace,omitempty"` // knockout 3rd-place match
-	Settings        *MatchSettings `json:"settings,omitempty"`   // room settings (CODM)
-	SettingsSummary string         `json:"settingsSummary,omitempty"`
-	ChallengeID     string         `json:"-"`
-	TeamSize        int            `json:"teamSize,omitempty"` // 2 = 2v2 ... (captains are home/away)
-	HomeTeam        string         `json:"homeTeam,omitempty"`
-	AwayTeam        string         `json:"awayTeam,omitempty"`
-	HomeLineup      []LineupPlayer `json:"homeLineup,omitempty"`
-	AwayLineup      []LineupPlayer `json:"awayLineup,omitempty"`
-	Status          string         `json:"status"`
-	ScoreHome       *int           `json:"scoreHome"`
-	ScoreAway       *int           `json:"scoreAway"`
-	PensHome        *int           `json:"pensHome,omitempty"`
-	PensAway        *int           `json:"pensAway,omitempty"`
-	WinnerID        string         `json:"winnerId,omitempty"`
-	SubmittedBy     string         `json:"submittedBy,omitempty"`
-	DisputeDeadline *time.Time     `json:"disputeDeadline,omitempty"`
-	PlayDeadline    *time.Time     `json:"playDeadline,omitempty"`
-	DisputedBy      string         `json:"disputedBy,omitempty"`
-	DisputeReason   string         `json:"disputeReason,omitempty"`
-	InGameMatchID   string         `json:"inGameMatchId,omitempty"`
-	Stake           int64          `json:"stake"`
-	Pool            int64          `json:"pool"`
-	EscrowKind      string         `json:"escrowKind,omitempty"` // "bounty": only the host (home) put up the prize
-	Currency        string         `json:"currency"`
-	CreatedAt       time.Time      `json:"createdAt"`
-	SettledAt       *time.Time     `json:"settledAt,omitempty"`
-	EndRequestedBy  string         `json:"endRequestedBy,omitempty"` // a player asked to end this unplayed 1v1
-	EndRequestedAt  *time.Time     `json:"endRequestedAt,omitempty"`
-	EndDeadline     *time.Time     `json:"endDeadline,omitempty"` // ends by itself at this time if not answered
-	EndReason       string         `json:"endReason,omitempty"`
+	ID              string          `json:"id"`
+	Kind            string          `json:"kind"` // p2p | tournament
+	Game            string          `json:"game"`
+	GameName        string          `json:"gameName"`
+	HomeID          string          `json:"homeId"`
+	HomeName        string          `json:"homeName"`
+	HomeTag         string          `json:"homeTag"`
+	HomeAvatar      string          `json:"homeAvatar"`
+	AwayID          string          `json:"awayId"`
+	AwayName        string          `json:"awayName"`
+	AwayTag         string          `json:"awayTag"`
+	AwayAvatar      string          `json:"awayAvatar"`
+	TournamentID    string          `json:"tournamentId,omitempty"`
+	TournamentName  string          `json:"tournamentName,omitempty"`
+	Round           int             `json:"round,omitempty"`
+	ThirdPlace      bool            `json:"thirdPlace,omitempty"` // knockout 3rd-place match
+	Settings        *MatchSettings  `json:"settings,omitempty"`   // room settings (CODM)
+	SettingsSummary string          `json:"settingsSummary,omitempty"`
+	ChallengeID     string          `json:"-"`
+	TeamSize        int             `json:"teamSize,omitempty"` // 2 = 2v2 ... (captains are home/away)
+	HomeTeam        string          `json:"homeTeam,omitempty"`
+	AwayTeam        string          `json:"awayTeam,omitempty"`
+	HomeLineup      []LineupPlayer  `json:"homeLineup,omitempty"`
+	AwayLineup      []LineupPlayer  `json:"awayLineup,omitempty"`
+	Status          string          `json:"status"`
+	ScoreHome       *int            `json:"scoreHome"`
+	ScoreAway       *int            `json:"scoreAway"`
+	PensHome        *int            `json:"pensHome,omitempty"`
+	PensAway        *int            `json:"pensAway,omitempty"`
+	WinnerID        string          `json:"winnerId,omitempty"`
+	SubmittedBy     string          `json:"submittedBy,omitempty"`
+	DisputeDeadline *time.Time      `json:"disputeDeadline,omitempty"`
+	PlayDeadline    *time.Time      `json:"playDeadline,omitempty"`
+	DisputedBy      string          `json:"disputedBy,omitempty"`
+	DisputeReason   string          `json:"disputeReason,omitempty"`
+	InGameMatchID   string          `json:"inGameMatchId,omitempty"`
+	Stake           int64           `json:"stake"`
+	Pool            int64           `json:"pool"`
+	EscrowKind      string          `json:"escrowKind,omitempty"` // "bounty": only the host (home) put up the prize
+	SponsorPot      int64           `json:"sponsorPot,omitempty"` // bounty: extra prize from people not playing
+	Sponsors        []BountySponsor `json:"sponsors,omitempty"`
+	Currency        string          `json:"currency"`
+	CreatedAt       time.Time       `json:"createdAt"`
+	SettledAt       *time.Time      `json:"settledAt,omitempty"`
+	EndRequestedBy  string          `json:"endRequestedBy,omitempty"` // a player asked to end this unplayed 1v1
+	EndRequestedAt  *time.Time      `json:"endRequestedAt,omitempty"`
+	EndDeadline     *time.Time      `json:"endDeadline,omitempty"` // ends by itself at this time if not answered
+	EndReason       string          `json:"endReason,omitempty"`
 }
 
 const matchSelect = `
@@ -177,6 +179,15 @@ func GetMatch(ctx context.Context, id string) (*MatchView, error) {
 	if err == nil && m.TeamSize > 1 {
 		m.HomeLineup, _ = Lineup(ctx, db.Pool, m.ChallengeID, "home", m.Game)
 		m.AwayLineup, _ = Lineup(ctx, db.Pool, m.ChallengeID, "away", m.Game)
+	}
+	if err == nil && m.EscrowKind == "bounty" && m.ChallengeID != "" {
+		if m.Sponsors = BountySponsors(ctx, m.ChallengeID); len(m.Sponsors) > 0 {
+			for _, sp := range m.Sponsors {
+				m.SponsorPot += sp.Amount
+			}
+		} else {
+			m.Sponsors = nil
+		}
 	}
 	return m, err
 }
@@ -584,6 +595,22 @@ func settleEscrow(ctx context.Context, tx pgx.Tx, challengeID, winner, homeID, a
 	}
 	var teamSize int
 	tx.QueryRow(ctx, "SELECT team_size FROM escrow WHERE id = $1", escrowID).Scan(&teamSize)
+	if kind == "bounty" {
+		// Sponsors' money goes to whoever won (a draw gives it back to them).
+		winners := []string{winner}
+		if teamSize > 1 && winner != "" {
+			side := "away"
+			if winner == homeID {
+				side = "home"
+			}
+			if ids := lineupIDs(ctx, tx, challengeID, side); len(ids) > 0 {
+				winners = ids
+			}
+		}
+		if err := paySponsorPot(ctx, tx, challengeID, winner, winners, currency); err != nil {
+			return err
+		}
+	}
 	if kind == "bounty" && teamSize > 1 && winner != "" && winner != creator {
 		side := "away"
 		if winner == homeID {
@@ -692,6 +719,9 @@ func voidMatch(ctx context.Context, matchID, by, reason, need string) error {
 		} else if est == "held" && ekind == "bounty" {
 			// Unplayed bounty: the host gets the prize and the fee back.
 			if err := AdjustBalance(ctx, tx, ecreator, amount+efee, "bounty_refund", deref(challengeID)); err != nil {
+				return err
+			}
+			if err := RefundBountySponsors(ctx, tx, deref(challengeID), true, "The match you sponsored was cancelled."); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, "UPDATE escrow SET status = 'refunded' WHERE id = $1", escrowID); err != nil {

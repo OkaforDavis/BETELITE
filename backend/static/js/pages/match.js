@@ -9,6 +9,7 @@ import { chatSlot, mountChat } from '../chat.js';
 import { settingsBox } from '../roomsettings.js';
 import { lineupsBlock } from '../teams.js';
 import * as rt from '../realtime.js';
+import { sponsorButton, bindSponsorButtons } from '../sponsor.js';
 
 const STEPS = ['Play', 'Result sent', 'Check', 'Final'];
 const stepIndex = { ready: 0, submitted: 1, disputed: 2, review: 2, confirmed: 3, void: 3 };
@@ -42,6 +43,8 @@ export default async function matchPage(view, { id }) {
     const step = stepIndex[m.status] ?? 0;
     const bounty = m.escrowKind === 'bounty';
     const prize = m.kind === 'p2p' ? (bounty ? m.stake : Math.floor((m.pool * 80) / 100)) : 0;
+    // Players and their team-mates can't sponsor their own match.
+    const playing = [m.homeId, m.awayId, ...(m.homeLineup || []).map((p) => p.userId), ...(m.awayLineup || []).map((p) => p.userId)].includes(uid);
 
     view.innerHTML = String(html`<div class="page">
       <a href="${m.kind === 'p2p' ? (mine ? '/play?tab=mine' : '/play') : '/tournaments/' + m.tournamentId}" class="row small muted" style="gap:4px;margin-bottom:12px">${ic('chevronLeft')}${m.kind === 'p2p' ? (mine ? 'My matches' : 'Play') : m.tournamentName}</a>
@@ -72,7 +75,10 @@ export default async function matchPage(view, { id }) {
         <div class="list">
           ${m.kind === 'p2p' && m.stake > 0 && bounty ? html`
             <div class="list-row"><div class="icon-tile brand">${ic('zap')}</div><div class="grow muted">Bounty by ${m.homeId === uid ? 'you' : m.homeName}</div><b class="num brand-text">${money(prize, m.currency)}</b></div>
-            <div class="list-row"><div class="icon-tile">${ic('info')}</div><div class="grow small muted">${m.awayId === uid ? 'Win and the bounty is yours. Lose or draw and it goes back to the host.' : 'If your challenger wins they take the bounty; otherwise it comes back to you.'}</div></div>`
+            <div class="list-row"><div class="icon-tile">${ic('info')}</div><div class="grow small muted">${m.awayId === uid ? 'Win and the bounty is yours. Lose or draw and it goes back to the host.' : m.homeId === uid ? 'If your challenger wins they take the bounty; otherwise it comes back to you.' : 'If the challenger wins they take the bounty; otherwise it goes back to the host.'}</div></div>
+            ${m.sponsorPot ? html`<div class="list-row"><div class="icon-tile brand">${ic('users')}</div><div class="grow"><div class="muted">From sponsors · to the winner</div>
+              <div class="tiny faint ellipsis">${(m.sponsors || []).map((s) => s.name).join(', ')}</div></div><b class="num brand-text">${money(m.sponsorPot, m.currency)}</b></div>` : ''}
+            ${m.status === 'ready' && !playing ? html`<div class="list-row"><div class="icon-tile">${ic('plus')}</div><div class="grow"><div>Add to the prize</div><div class="small muted">Sponsor this match. The winner gets it.</div></div>${sponsorButton(m.id, 'Sponsor')}</div>` : ''}`
           : m.kind === 'p2p' && m.stake > 0 ? html`
             <div class="list-row"><div class="icon-tile">${ic('coins')}</div><div class="grow muted">Stake (each)</div><b class="num">${money(m.stake, m.currency)}</b></div>
             <div class="list-row"><div class="icon-tile brand">${ic('trophy')}</div><div class="grow muted">Winner gets</div><b class="num brand-text">${money(prize, m.currency)}</b></div>` : ''}
@@ -89,6 +95,7 @@ export default async function matchPage(view, { id }) {
     </div>`);
 
     bindTipButtons(view);
+    bindSponsorButtons(view, () => ({ currency: m.currency, pot: m.sponsorPot, players: `${m.homeName} vs ${m.awayName}` }), () => load());
     if (mine && m.status === 'ready' && m.awayId) mountRoom(view, m, uid, opp);
     if (showChat(m, mine)) {
       mountChat(view, m, uid, mine ? opp : { name: m.awayName, tag: m.awayTag }).then(() => {
