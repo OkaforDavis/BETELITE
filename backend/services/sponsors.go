@@ -172,8 +172,9 @@ func SetSponsor(ctx context.Context, uid string, admin bool, tid, name, link str
 		return err
 	}
 	for i, it := range items {
-		if _, err := tx.Exec(ctx, "INSERT INTO cup_sponsor_media (tournament_id, kind, content_type, data, position) VALUES ($1,$2,$3,$4,$5)",
-			tid, it.kind, it.ctype, it.data, i); err != nil {
+		data, key := storeMedia(ctx, "sponsors", it.data, it.ctype)
+		if _, err := tx.Exec(ctx, "INSERT INTO cup_sponsor_media (tournament_id, kind, content_type, data, position, r2_key) VALUES ($1,$2,$3,$4,$5,$6)",
+			tid, it.kind, it.ctype, data, i, key); err != nil {
 			return err
 		}
 	}
@@ -221,17 +222,17 @@ func GetSponsor(ctx context.Context, tid string, privileged bool) *Sponsor {
 
 // LoadSponsorMedia returns one file. Unless privileged, only approved
 // sponsors that are still showing are served.
-func LoadSponsorMedia(ctx context.Context, id int64, privileged bool) (data []byte, ctype string, err error) {
+func LoadSponsorMedia(ctx context.Context, id int64, privileged bool) (data []byte, ctype, key string, err error) {
 	var status, tid string
-	err = db.Pool.QueryRow(ctx, `SELECT m.data, m.content_type, s.status, m.tournament_id FROM cup_sponsor_media m
-		JOIN cup_sponsors s ON s.tournament_id = m.tournament_id WHERE m.id = $1`, id).Scan(&data, &ctype, &status, &tid)
+	err = db.Pool.QueryRow(ctx, `SELECT m.data, m.content_type, s.status, m.tournament_id, COALESCE(m.r2_key,'') FROM cup_sponsor_media m
+		JOIN cup_sponsors s ON s.tournament_id = m.tournament_id WHERE m.id = $1`, id).Scan(&data, &ctype, &status, &tid, &key)
 	if err != nil {
-		return nil, "", userErr(404, "Not found")
+		return nil, "", "", userErr(404, "Not found")
 	}
 	if !privileged && (status != "approved" || GetSponsor(ctx, tid, false) == nil) {
-		return nil, "", userErr(404, "Not found")
+		return nil, "", "", userErr(404, "Not found")
 	}
-	return data, ctype, nil
+	return data, ctype, key, nil
 }
 
 // ReviewSponsor approves or rejects a sponsor and tells the host.

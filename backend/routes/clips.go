@@ -17,9 +17,13 @@ func SetupClipRoutes(api fiber.Router) {
 	// sign-in token). Pending clips are only served through the signed-in route.
 	public := func(poster bool) fiber.Handler {
 		return func(c *fiber.Ctx) error {
-			data, ctype, err := services.ClipVideo(c.Context(), c.Params("id"), "", false, poster)
+			data, ctype, key, err := services.ClipVideo(c.Context(), c.Params("id"), "", false, poster)
 			if err != nil {
 				return fail(c, err)
+			}
+			if key != "" { // in Cloudflare R2: videos stream from there (it handles byte ranges)
+				c.Set("Cache-Control", "public, max-age=86400")
+				return c.Redirect(services.MediaURL(key), fiber.StatusFound)
 			}
 			c.Set("Content-Type", ctype)
 			c.Set("X-Content-Type-Options", "nosniff")
@@ -83,9 +87,13 @@ func SetupClipRoutes(api fiber.Router) {
 	})
 	media := func(poster bool) fiber.Handler {
 		return func(c *fiber.Ctx) error {
-			data, ctype, err := services.ClipVideo(c.Context(), c.Params("id"), middleware.GetUID(c), middleware.HasPerm(c, services.PermClips), poster)
+			data, ctype, key, err := services.ClipVideo(c.Context(), c.Params("id"), middleware.GetUID(c), middleware.HasPerm(c, services.PermClips), poster)
 			if err != nil {
 				return fail(c, err)
+			}
+			if key != "" { // in Cloudflare R2: videos stream from there (it handles byte ranges)
+				c.Set("Cache-Control", "private, max-age=3600")
+				return c.Redirect(services.MediaURL(key), fiber.StatusFound)
 			}
 			c.Set("Content-Type", ctype)
 			c.Set("X-Content-Type-Options", "nosniff")

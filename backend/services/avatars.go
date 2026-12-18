@@ -65,8 +65,9 @@ func SaveAvatar(ctx context.Context, uid string, jpg []byte) (string, error) {
 		return "", err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `INSERT INTO avatars (user_id, image, content_type, updated_at) VALUES ($1,$2,'image/jpeg',NOW())
-		ON CONFLICT (user_id) DO UPDATE SET image = $2, content_type = 'image/jpeg', updated_at = NOW()`, uid, jpg); err != nil {
+	data, key := storeMedia(ctx, "avatars", jpg, "image/jpeg")
+	if _, err := tx.Exec(ctx, `INSERT INTO avatars (user_id, image, content_type, updated_at, r2_key) VALUES ($1,$2,'image/jpeg',NOW(),$3)
+		ON CONFLICT (user_id) DO UPDATE SET image = $2, content_type = 'image/jpeg', updated_at = NOW(), r2_key = $3`, uid, data, key); err != nil {
 		return "", err
 	}
 	if _, err := tx.Exec(ctx, "UPDATE users SET avatar_url = $2, updated_at = NOW() WHERE id = $1", uid, url); err != nil {
@@ -84,14 +85,12 @@ func RemoveAvatar(ctx context.Context, uid string) error {
 	return err
 }
 
-// LoadAvatar returns a stored photo, or nil if the user has none.
-func LoadAvatar(ctx context.Context, uid string) ([]byte, string, time.Time, error) {
-	var img []byte
-	var ctype string
-	var updated time.Time
-	err := db.Pool.QueryRow(ctx, "SELECT image, content_type, updated_at FROM avatars WHERE user_id = $1", uid).Scan(&img, &ctype, &updated)
+// LoadAvatar returns a stored photo (bytes, or its R2 key), or nothing if
+// the user has none.
+func LoadAvatar(ctx context.Context, uid string) (img []byte, ctype string, updated time.Time, key string, err error) {
+	err = db.Pool.QueryRow(ctx, "SELECT image, content_type, updated_at, COALESCE(r2_key,'') FROM avatars WHERE user_id = $1", uid).Scan(&img, &ctype, &updated, &key)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, "", time.Time{}, nil
+		return nil, "", time.Time{}, "", nil
 	}
-	return img, ctype, updated, err
+	return
 }

@@ -39,6 +39,7 @@ func StartAutomation(hub *ws.Hub, cfg AutomationConfig) {
 	// results and reminders.
 	every(cfg.TickInterval, func() { runAutomation(hub, cfg) })
 	every(cfg.TickInterval, runMoneyChecks)
+	every(cfg.TickInterval, runMediaJobs) // Cloudflare R2: move old files, delete unused ones
 }
 
 // every runs fn now and then on each tick, one run at a time.

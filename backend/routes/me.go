@@ -25,9 +25,13 @@ func SetupMeRoutes(api fiber.Router) {
 
 	// Public: profile photos. The URL carries ?v=<timestamp>, so it can be cached long.
 	api.Get("/avatars/:uid", dbRequired, func(c *fiber.Ctx) error {
-		img, ctype, updated, err := services.LoadAvatar(c.Context(), c.Params("uid"))
+		img, ctype, updated, key, err := services.LoadAvatar(c.Context(), c.Params("uid"))
 		if err != nil {
 			return fail(c, err)
+		}
+		if key != "" { // in Cloudflare R2: the phone downloads it from there
+			c.Set("Cache-Control", "public, max-age=604800, immutable")
+			return c.Redirect(services.MediaURL(key), fiber.StatusFound)
 		}
 		if img == nil {
 			return fiber.ErrNotFound

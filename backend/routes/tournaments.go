@@ -123,9 +123,13 @@ func SetupTournamentRoutes(api fiber.Router) {
 	// Public: cup cover pictures (for <img> tags and link previews). The URL
 	// carries ?v=<timestamp>, so it can be cached long.
 	api.Get("/tournament-covers/:id", dbRequired, func(c *fiber.Ctx) error {
-		img, updated, err := services.LoadCover(c.Context(), c.Params("id"))
+		img, updated, key, err := services.LoadCover(c.Context(), c.Params("id"))
 		if err != nil {
 			return fail(c, err)
+		}
+		if key != "" { // in Cloudflare R2
+			c.Set("Cache-Control", "public, max-age=604800, immutable")
+			return c.Redirect(services.MediaURL(key), fiber.StatusFound)
 		}
 		if img == nil {
 			return fiber.ErrNotFound
