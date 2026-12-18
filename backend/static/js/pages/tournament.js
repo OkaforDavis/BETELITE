@@ -144,6 +144,7 @@ export default async function tournamentPage(view, { id, query = {} }) {
     });
     if (ffa) bindFFA(view, t, standings, load);
     view.querySelector('#pick-mvp')?.addEventListener('click', () => pickMVP(t, load));
+    view.querySelectorAll('[data-manage]').forEach((b) => (b.onclick = () => manageTeam(t, t.teams.teams.find((x) => x.captainId === b.dataset.manage), load)));
     bindTipButtons(view);
     bindSponsor(view, t.id, load);
     drawTab();
@@ -220,6 +221,7 @@ function teamsSection(t, uid) {
         ${tm.mix ? html`<span class="badge">Mix team</span>` : ''}</div>
       <div class="member-strip">${tm.players.map((p, i) => html`<a class="member" href="/players/${p.userId}"><span class="av-dot" data-online-uid="${p.userId}">${avatar(p.username, p.avatarUrl, 'sm')}</span>
         <span class="tiny ellipsis">${p.userId === uid ? 'You' : p.username}</span>${i === 0 ? html`<span class="tiny brand-text">Captain</span>` : st.mvp?.userId === p.userId ? html`<span class="tiny brand-text">MVP</span>` : ''}</a>`)}</div>
+      ${canManage(t, tm, uid) ? html`<button class="btn ghost sm" data-manage="${tm.captainId}" style="margin-top:10px">${ic('users')} ${can('cups') ? 'Manage team' : 'Swap a player'}</button>` : ''}
     </div>`)}</div>` : html`<div class="card flat">${empty('users', 'No teams yet', `Enter your team of ${t.teamSize}, or join solo and we'll put you in a team.`)}</div>`}
     ${t.status === 'open' && st.solo.length ? html`<p class="small muted" style="margin-top:10px">${ic('user')} ${st.solo.length} solo player${st.solo.length === 1 ? '' : 's'} waiting · a Mix team forms at ${t.teamSize}.</p>` : ''}
   </section>`;
@@ -272,6 +274,79 @@ function pickLineup(t, team, done) {
           close(); toast(started ? 'Your team is in and the cup has started!' : `${team.name} is in! Your players were told.`); done();
         });
       };
+    },
+  });
+}
+
+// Admins change any team while the cup is open or running; a captain swaps
+// players of their saved team before it starts.
+const canManage = (t, tm, uid) => (can('cups') && ['open', 'active'].includes(t.status))
+  || (t.status === 'open' && !tm.mix && tm.captainId === uid && tm.players.length > 1);
+
+function manageTeam(t, tm, reload) {
+  if (!tm) return;
+  const admin = can('cups');
+  sheet(String(html`${sheetHead(tm.name, admin ? (t.status === 'open' ? 'Swap a player or change the captain. The team keeps its spot.' : "Swap a player or change the captain. The team keeps its place and its results; the change counts from their next match.") : 'Swap a teammate for another member of your team. Your spot is kept.')}
+    <div class="list">${tm.players.map((p, i) => html`<div class="list-row" style="flex-wrap:wrap">${avatar(p.username, p.avatarUrl, 'sm')}
+      <div class="grow" style="min-width:0"><div class="h3 ellipsis">${p.username}${i === 0 ? html` <span class="tiny brand-text">Captain</span>` : ''}</div><div class="tiny faint ellipsis">${p.gamertag}</div></div>
+      ${i === 0 ? '' : html`<div class="row" style="gap:8px;flex:none">
+        ${admin ? html`<button class="btn ghost sm" data-cap="${p.userId}" data-name="${p.username}">Make captain</button>` : ''}
+        <button class="btn secondary sm" data-out="${p.userId}" data-name="${p.username}">Swap</button></div>`}</div>`)}</div>
+    ${admin ? html`<p class="tiny faint" style="margin-top:12px">To swap the captain, make someone else captain first. Settle any result that's waiting before changing a team.</p>` : ''}`), {
+    label: 'Manage team',
+    onMount(root, close) {
+      const done = (msg) => { close(); toast(msg); reload(); };
+      root.querySelectorAll('[data-cap]').forEach((b) => (b.onclick = () => reasonSheet(`Make ${b.dataset.name} captain?`, `They post the game room and upload results for ${tm.name}. Everyone in the team is told.`, 'Make captain',
+        (reason) => post(`/admin/tournaments/${t.id}/team/captain`, { userId: b.dataset.cap, reason }).then(({ username }) => done(`${username} is captain`)))));
+      root.querySelectorAll('[data-out]').forEach((b) => (b.onclick = () => (admin ? adminSwap : captainSwap)(t, tm, b.dataset.out, b.dataset.name, done)));
+    },
+  });
+}
+
+function reasonSheet(title, sub, label, send) {
+  sheet(String(html`${sheetHead(title, sub)}
+    <form id="why"><label class="field"><span class="label">Reason <span class="faint">(the team sees it)</span></span><input class="input" name="reason" maxlength="200" required placeholder="e.g. Captain hasn't been online for 2 days"></label>
+      <div class="sheet-actions"><button class="btn primary block">${label}</button></div></form>`), {
+    label,
+    onMount(r, close) {
+      r.querySelector('#why').onsubmit = (e) => { e.preventDefault(); busy(e.target.querySelector('button'), async () => { await send(new FormData(e.target).get('reason')); close(); }); };
+    },
+  });
+}
+
+function adminSwap(t, tm, oldID, oldName, done) {
+  sheet(String(html`${sheetHead(`Swap ${oldName}`, `The new player takes their place in ${tm.name}${t.status === 'active' ? ' from the next match' : ''}.`)}
+    <form id="swap"><label class="field"><span class="label">New player (username)</span><input class="input" name="with" required autocomplete="off" placeholder="e.g. Kofi"></label>
+      <label class="field"><span class="label">Reason <span class="faint">(the players see it)</span></span><input class="input" name="reason" maxlength="200" required placeholder="e.g. Didn't reply for 2 days"></label>
+      <div class="sheet-actions"><button class="btn primary block">Swap player</button></div></form>`), {
+    label: 'Swap player',
+    onMount(r, close) {
+      r.querySelector('#swap').onsubmit = (e) => { e.preventDefault(); const d = new FormData(e.target);
+        busy(e.target.querySelector('button'), async () => { const { username } = await post(`/admin/tournaments/${t.id}/team/swap`, { userId: oldID, with: d.get('with'), reason: d.get('reason') }); close(); done(`${username} is in ${tm.name}`); }); };
+    },
+  });
+}
+
+// The captain picks the replacement from their saved team's other members.
+async function captainSwap(t, tm, oldID, oldName, done) {
+  const uid = store.get().profile?.id;
+  let teams = [];
+  try { ({ teams } = await get('/teams/mine')); } catch (e) { return toast(e.message, 'err'); }
+  const playing = new Set(tm.players.map((p) => p.userId));
+  const team = teams.find((x) => x.game === t.game && x.captainId === uid && x.name === tm.name)
+    || teams.find((x) => x.game === t.game && x.captainId === uid);
+  const bench = (team?.members || []).filter((m) => m.status === 'active' && !playing.has(m.userId));
+  sheet(String(html`${sheetHead(`Swap ${oldName}`, 'Pick who plays instead. They get a notification.')}
+    ${bench.length ? html`<div class="list">${bench.map((m) => html`<button class="list-row" type="button" data-in="${m.userId}">${avatar(m.username, m.avatarUrl, 'sm')}
+      <div class="grow"><div class="h3">${m.username}</div></div>${ic('chevronRight', 'chev')}</button>`)}</div>`
+      : html`<div class="card flat">${empty('users', 'Nobody else in your team', 'Invite a player to your team on the Teams page. Once they accept, come back and swap them in.')}</div>
+        <div class="sheet-actions"><a class="btn primary block" href="/teams">${ic('users')} Go to Teams</a></div>`}`), {
+    label: 'Swap player',
+    onMount(r, close) {
+      r.querySelectorAll('[data-in]').forEach((b) => (b.onclick = () => busy(b, async () => {
+        const { username } = await post(`/tournaments/${t.id}/team/swap`, { userId: oldID, with: b.dataset.in });
+        close(); done(`${username} is in, ${oldName} is out`);
+      })));
     },
   });
 }

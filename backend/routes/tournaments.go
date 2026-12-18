@@ -585,6 +585,21 @@ func SetupTournamentRoutes(api fiber.Router) {
 		return utils.SendSuccess(c, fiber.Map{"started": started})
 	})
 
+	// Team cups: the captain swaps a teammate for another member of their
+	// saved team before the cup starts.
+	tr.Post("/:id/team/swap", func(c *fiber.Ctx) error {
+		var in struct {
+			UserID string `json:"userId"`
+			With   string `json:"with"`
+		}
+		c.BodyParser(&in)
+		name, err := services.SwapTeamPlayer(c.Context(), middleware.GetUID(c), false, c.Params("id"), in.UserID, in.With, "")
+		if err != nil {
+			return fail(c, err)
+		}
+		return utils.SendSuccess(c, fiber.Map{"username": name})
+	})
+
 	// Leave before it starts (entry fee refunded).
 	tr.Post("/:id/leave", func(c *fiber.Ctx) error {
 		uid := middleware.GetUID(c)
